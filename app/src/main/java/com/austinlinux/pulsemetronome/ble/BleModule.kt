@@ -1,6 +1,12 @@
 package com.austinlinux.pulsemetronome.ble
 
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
@@ -22,6 +28,7 @@ import com.austinlinux.pulsemetronome.BuildConfig
 import com.austinlinux.pulsemetronome.ble.protocol.FrameDecoder
 import com.austinlinux.pulsemetronome.ble.protocol.GattOp
 import com.austinlinux.pulsemetronome.ble.protocol.GattOpQueue
+import com.austinlinux.pulsemetronome.ble.protocol.HrsProtocol
 import com.austinlinux.pulsemetronome.ble.protocol.OximeterEvent
 import com.austinlinux.pulsemetronome.ble.protocol.OximeterProtocol
 import com.austinlinux.pulsemetronome.ble.protocol.ProtocolId
@@ -173,6 +180,37 @@ class BleModule(
     private val _connectingSince = MutableStateFlow<Long?>(null)
     /** elapsedRealtime() at which the pending connect attempt began; null when connected or idle. */
     val connectingSince: StateFlow<Long?> = _connectingSince
+
+    // The watch asks for pairing when the 0x2A37 CCCD is written; re-writing it once bonded
+    // covers a write that failed authentication or completed before encryption. Registered once
+    // and never unregistered, since BleModule is app-scoped. onReceive runs on the main thread,
+    // the same thread that owns ops/protocol, so runOp is safe here.
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+            val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+            val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR)
+            Log.d(TAG, "bond state ${device.address}: $previous -> $state")
+            val g = gatt
+            if (state != BluetoothDevice.BOND_BONDED || !_connectionState.value || g == null) return
+            if (protocol?.id != ProtocolId.HRS) return
+            // The broadcast can carry the watch's identity address while the GATT was opened on
+            // its rotating private address; there is only one GATT client, so proceed anyway.
+            if (device.address != g.device.address) {
+                Log.d(TAG, "bonded ${device.address}, connected as ${g.device.address}")
+            }
+            Log.d(TAG, "bonded with ${device.address}; re-enabling HRS notifications")
+            runOp(ops.enqueue(GattOp.EnableNotify(HrsProtocol.notifyCharacteristic)), g)
+        }
+    }
+
+    init {
+        ContextCompat.registerReceiver(
+            context, bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
 
     private val bluetoothAdapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
