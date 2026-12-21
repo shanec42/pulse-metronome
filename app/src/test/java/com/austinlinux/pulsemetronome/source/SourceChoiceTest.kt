@@ -43,9 +43,9 @@ class SourceChoiceTest {
     }
 
     @Test
-    fun stalenessMs_fitbitTenSeconds_othersFour() {
+    fun stalenessMs_fitbitAndWatchTenSeconds_oximeterFour() {
         assertEquals(10_000L, PulseSourceKind.FITBIT.stalenessMs)
+        assertEquals(10_000L, PulseSourceKind.WATCH.stalenessMs)
         assertEquals(4_000L, PulseSourceKind.OXIMETER.stalenessMs)
-        assertEquals(4_000L, PulseSourceKind.WATCH.stalenessMs)
     }
 }
