@@ -111,11 +111,20 @@ class BleModule(
     /** Latest valid reading and when it arrived; cleared on disconnect or no-signal. */
     override val latestValidPulse: StateFlow<TimedPulse?> = _latestValidPulse
 
-    override fun beginSession() = scanAndConnect()
+    // Cleared here, not in scanAndConnect()/startScan(): those run on every 12 s auto-rescan,
+    // and clearing there would re-alert and flicker the sheet.
+    override fun beginSession() {
+        _pendingChoice.value = null
+        _choiceDismissed.value = false
+        scanAndConnect()
+    }
 
     override fun retryIfIdle() = retryConnectIfIdle()
 
-    override fun endSession() = stopReconnecting()
+    override fun endSession() {
+        _pendingChoice.value = null
+        stopReconnecting()
+    }
 
     private fun publishReading(reading: PulseReading) {
         _readings.tryEmit(reading)
@@ -179,6 +188,20 @@ class BleModule(
 
     private val _scanResults = MutableSharedFlow<ScanOutcome>(extraBufferCapacity = 4)
     val scanResults: Flow<ScanOutcome> = _scanResults
+
+    private val _pendingChoice = MutableStateFlow<List<DeviceCandidate>?>(null)
+    /** Devices an automatic scan found with no way to pick between them; the session's Live screen offers them. */
+    val pendingChoice: StateFlow<List<DeviceCandidate>?> = _pendingChoice
+
+    private val _choiceDismissed = MutableStateFlow(false)
+    /** True once the user dismissed the in-session picker; automatic rescans then stop offering it. */
+    val choiceDismissed: StateFlow<Boolean> = _choiceDismissed
+
+    /** The user closed the in-session picker without choosing. */
+    fun dismissPendingChoice() {
+        _choiceDismissed.value = true
+        _pendingChoice.value = null
+    }
 
     private val _connectionState = MutableStateFlow(false)
     override val connectionState: StateFlow<Boolean> = _connectionState
@@ -304,6 +327,7 @@ class BleModule(
 
     /** User-initiated rescan from the waiting screen; abandons a stuck pending connect. */
     fun manualRescan() {
+        _choiceDismissed.value = false
         when (manualRescanAction(_connectionState.value, _scanInProgressSince.value != null, gatt != null)) {
             ManualRescanAction.NO_OP -> return
             ManualRescanAction.CLOSE_THEN_SCAN -> {
@@ -319,6 +343,7 @@ class BleModule(
     /** Called by the UI (Task 18) after the user picks one of a ScanOutcome.MultipleFound
      *  list's candidates. Connects directly to that address via connectGatt. */
     fun connectTo(address: String, waitForAdvertising: Boolean = false) {
+        _pendingChoice.value = null
         val adapter = bluetoothAdapter ?: return
         val device = adapter.getRemoteDevice(address)
         targetAddress = address
@@ -390,6 +415,7 @@ class BleModule(
         linkProtocolId = null
         _connectionState.value = false
         _latestValidPulse.value = null
+        _pendingChoice.value = null
         afterClose?.let { afterClose = null; it() }
     }
 
@@ -698,6 +724,12 @@ class BleModule(
             clearScanWindow()
             scanner.stopScan(scanCallback)
             Log.d(TAG, "startScan(): window closed, matched candidates=${found.size} (${found.values.map { "${it.address}/${it.protocol}" }})")
+            // A device picked while this window was open already has the one GATT client; connecting
+            // or emitting here would open a second one or re-offer the picker.
+            if (gatt != null || _connectionState.value) {
+                Log.d(TAG, "startScan(): window closed with a link already open or pending, not acting")
+                return@postDelayed
+            }
             if (reconnect) {
                 // Nobody is choosing mid-session, so no ScanOutcome: connect to a lone HRS device or scan again.
                 // The guard ends the loop once the session ends, the user closes the link, or something connected.
@@ -743,6 +775,7 @@ class BleModule(
                         gatt = adapter.getRemoteDevice(preferred.address).connectGatt(context, false, gattCallback)
                     } else {
                         _scanResults.tryEmit(ScanOutcome.MultipleFound(found.values.toList()))
+                        if (!askUser && offersChoice(_choiceDismissed.value)) _pendingChoice.value = found.values.toList()
                     }
                 }
             }
@@ -792,6 +825,7 @@ class BleModule(
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 _connectionState.value = true
                 _connectingSince.value = null
+                _pendingChoice.value = null
                 _connectedDeviceName.value = g.device.name
                 g.discoverServices()
                 publishReading(PulseReading.Connected)

@@ -637,7 +637,7 @@ private fun SessionRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DevicePickerSheet(
+internal fun DevicePickerSheet(
     candidates: List<DeviceCandidate>,
     onPick: (DeviceCandidate) -> Unit,
     onDismiss: () -> Unit

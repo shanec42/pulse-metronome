@@ -51,6 +51,7 @@ import com.austinlinux.pulsemetronome.source.needsPhoneBluetooth
 import com.austinlinux.pulsemetronome.engine.syncWindowMin
 import com.austinlinux.pulsemetronome.service.SessionForegroundService
 import com.austinlinux.pulsemetronome.service.SessionStateBus
+import com.austinlinux.pulsemetronome.ui.setup.DevicePickerSheet
 import com.austinlinux.pulsemetronome.ui.theme.EcgMode
 import com.austinlinux.pulsemetronome.ui.theme.MetronomeEcg
 import com.austinlinux.pulsemetronome.ui.theme.MonoLabel
@@ -85,6 +86,7 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
     val battery by viewModel.batteryPercent.collectAsState()
     val scanSince by viewModel.scanInProgressSince.collectAsState()
     val connectingSince by viewModel.connectingSince.collectAsState()
+    val pendingChoice by viewModel.pendingChoice.collectAsState()
     val context = LocalContext.current
     val current = state
 
@@ -135,6 +137,14 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
             onKeepGoing = { confirmStop = false },
             // Let the dialog finish fading out first, so it doesn't overlap the "Session ended" text.
             onStop = { confirmStop = false; dialogScope.launch { delay(STOP_DIALOG_FADE_MS); stopSession() } }
+        )
+    }
+    val choice = pendingChoice
+    if (choice != null && viewModel.sourceKind.needsPhoneBluetooth) {
+        DevicePickerSheet(
+            candidates = choice,
+            onPick = { viewModel.onDevicePicked(it) },
+            onDismiss = { viewModel.onDismissChoice() }
         )
     }
 

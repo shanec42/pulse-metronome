@@ -16,6 +16,9 @@ import com.austinlinux.pulsemetronome.alarm.ACTION_DISMISS_ALARM
 import com.austinlinux.pulsemetronome.alarm.ALARM_RING_DURATION_MS
 import com.austinlinux.pulsemetronome.alarm.AlarmPlayer
 import com.austinlinux.pulsemetronome.alarm.AlarmType
+import com.austinlinux.pulsemetronome.alarm.DeviceChoiceAlert
+import com.austinlinux.pulsemetronome.ble.DeviceCandidate
+import com.austinlinux.pulsemetronome.ble.shouldAlertChoice
 import com.austinlinux.pulsemetronome.audio.AudioEngine
 import com.austinlinux.pulsemetronome.audio.loadClickSample
 import com.austinlinux.pulsemetronome.source.PulseSource
@@ -138,6 +141,7 @@ class SessionForegroundService : Service() {
     private var sessionActive = false
     private var audioStarted = false
     private var autoRescanJob: Job? = null
+    @Volatile private var choiceAlertJob: Job? = null  // set on main, cancelled by the session-end handler on serviceScope
 
     // Debug-capture bookkeeping so STATE lines are written on change or at most ~1/s.
     private var lastPhase: SessionState.Phase? = null
@@ -256,6 +260,8 @@ class SessionForegroundService : Service() {
         // from the single serialized consumer coroutine started by wireEngineListener() above,
         // per the spec's single-dispatcher confinement requirement.
         if (startMode != StartMode.NO_PULSE) pulseSource.beginSession()
+        // After beginSession(), which clears the pending choice, so the collector starts from null.
+        if (sourceKind == PulseSourceKind.OXIMETER && startMode != StartMode.NO_PULSE) watchDeviceChoice()
         // A previous session's unconsumed end signal must not open its Summary over this session.
         SessionStateBus.clearEndedSessionId()
         val latest = pulseSource.latestValidPulse.value
@@ -281,6 +287,19 @@ class SessionForegroundService : Service() {
                 val currentPhase = SessionStateBus.state.value?.phase
                 if (currentPhase != SessionState.Phase.AWAITING_START) break
                 pulseSource.retryIfIdle()
+            }
+        }
+    }
+
+    /** Beeps and vibrates twice each time a device choice newly appears, even with the app in the background. */
+    private fun watchDeviceChoice() {
+        val bleModule = (application as com.austinlinux.pulsemetronome.PulseMetronomeApp).bleModule
+        val alert = DeviceChoiceAlert(applicationContext)
+        choiceAlertJob = serviceScope.launch(Dispatchers.Main) {
+            var previous: List<DeviceCandidate>? = null
+            bleModule.pendingChoice.collect { current ->
+                if (shouldAlertChoice(previous, current)) alert.play()
+                previous = current
             }
         }
     }
@@ -426,6 +445,9 @@ class SessionForegroundService : Service() {
                             ))
                         }
                     }
+                    // One service can host several sessions; the next one starts its own collector.
+                    choiceAlertJob?.cancel()
+                    choiceAlertJob = null
                     pulseSource.endSession()
                     audioEngine.stop()
                     // Published BEFORE the state is cleared so the Live Session screen, on seeing

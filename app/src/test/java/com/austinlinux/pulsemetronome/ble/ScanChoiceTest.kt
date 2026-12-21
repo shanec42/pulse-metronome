@@ -90,5 +90,15 @@ class ScanChoiceTest {
         assertEquals(ScanStartAction.OPEN, scanStartAction(openWindowIsReconnect = null, requestIsReconnect = false))
         assertEquals(ScanStartAction.OPEN, scanStartAction(openWindowIsReconnect = null, requestIsReconnect = true))
     }
+    @Test fun `a new choice alerts once, not again on each rescan`() {
+        val two = listOf(DeviceCandidate("A", -50, protocol = ProtocolId.KS60FW), DeviceCandidate("B", -60, protocol = ProtocolId.HRS))
+        assertTrue(shouldAlertChoice(null, two))
+        assertFalse(shouldAlertChoice(two, two))
+        assertFalse(shouldAlertChoice(two, null))
+    }
+    @Test fun `after a dismiss automatic rescans stop offering the choice`() {
+        assertTrue(offersChoice(dismissed = false))
+        assertFalse(offersChoice(dismissed = true))
+    }
 }
 

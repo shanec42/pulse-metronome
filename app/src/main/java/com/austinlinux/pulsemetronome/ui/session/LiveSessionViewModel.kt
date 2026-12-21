@@ -2,6 +2,7 @@ package com.austinlinux.pulsemetronome.ui.session
 
 import androidx.lifecycle.ViewModel
 import com.austinlinux.pulsemetronome.ble.BleModule
+import com.austinlinux.pulsemetronome.ble.DeviceCandidate
 import com.austinlinux.pulsemetronome.engine.SessionState
 import com.austinlinux.pulsemetronome.service.SessionStateBus
 import com.austinlinux.pulsemetronome.source.PulseSource
@@ -24,6 +25,10 @@ class LiveSessionViewModel(
     val scanInProgressSince: StateFlow<Long?> = bleModule.scanInProgressSince
     val connectingSince: StateFlow<Long?> = bleModule.connectingSince
     fun onScanNow() = bleModule.manualRescan()
+
+    val pendingChoice: StateFlow<List<DeviceCandidate>?> = bleModule.pendingChoice
+    fun onDevicePicked(c: DeviceCandidate) = bleModule.connectTo(c.address, waitForAdvertising = c.needsRestart)
+    fun onDismissChoice() = bleModule.dismissPendingChoice()
 
     val state: StateFlow<SessionState?> = SessionStateBus.state
     val endedSessionId: StateFlow<Long?> = SessionStateBus.endedSessionId
