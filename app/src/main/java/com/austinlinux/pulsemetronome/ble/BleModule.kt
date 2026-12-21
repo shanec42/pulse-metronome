@@ -144,9 +144,6 @@ class BleModule(
     // The protocol of the current link, kept for DISCONNECTED (binder thread), which runs after
     // the posted resetLinkState() may already have cleared `protocol`.
     @Volatile private var linkProtocolId: ProtocolId? = null
-    // An unbonded HRS device dropped and its reconnect is scanning (its address rotates). Set on
-    // the binder thread, read by the scan window's close on mainHandler.
-    @Volatile private var reconnectByScanPending = false
     // Consecutive failed discoveries; at MAX_DISCOVERY_FAILURES auto-reconnect stops so a stale
     // GATT cache (e.g. status 129 every time) can't loop disconnect/reconnect forever.
     private var discoveryFailures = 0
@@ -385,7 +382,6 @@ class BleModule(
         _connectedDeviceName.value = null
         gatt?.close()
         gatt = null
-        reconnectByScanPending = false
         linkProtocolId = null
         _connectionState.value = false
         _latestValidPulse.value = null
@@ -596,7 +592,7 @@ class BleModule(
     //    any of them. Waits for an explicit connectTo(address) call.
     private var currentScanWindow: Any? = null
 
-    private fun startScan(askUser: Boolean = false, closedMeter: DeviceCandidate? = null) {
+    private fun startScan(askUser: Boolean = false, closedMeter: DeviceCandidate? = null, reconnect: Boolean = false) {
         // One window at a time: the single-slot scan state (and the one-GATT-client invariant,
         // since each window may connectGatt on a match) would break if windows overlapped.
         if (_scanInProgressSince.value != null) { Log.d(TAG, "startScan(): window already open, skipping"); return }
@@ -660,16 +656,20 @@ class BleModule(
             _scanInProgressSince.value = null
             scanner.stopScan(scanCallback)
             Log.d(TAG, "startScan(): window closed, matched candidates=${found.size} (${found.values.map { "${it.address}/${it.protocol}" }})")
-            if (reconnectByScanPending) {
+            if (reconnect) {
                 // Nobody is choosing mid-session, so no ScanOutcome: connect to a lone HRS device or scan again.
+                // The guard ends the loop once the session ends, the user closes the link, or something connected.
+                if (!shouldReconnect || gatt != null || _connectionState.value) return@postDelayed
                 val addr = reconnectCandidate(found.values)
                 if (addr != null) {
                     Log.d(TAG, "startScan(): reconnect scan found HRS device $addr, connecting")
                     targetAddress = addr
                     gatt = adapter.getRemoteDevice(addr).connectGatt(context, false, gattCallback)
-                } else if (shouldReconnect) {
+                } else {
                     Log.d(TAG, "startScan(): reconnect scan found no lone HRS device, rescanning in ${RECONNECT_RESCAN_DELAY_MS}ms")
-                    mainHandler.postDelayed({ if (gatt == null && !_connectionState.value) startScan() }, RECONNECT_RESCAN_DELAY_MS)
+                    mainHandler.postDelayed({
+                        if (shouldReconnect && gatt == null && !_connectionState.value) startScan(reconnect = true)
+                    }, RECONNECT_RESCAN_DELAY_MS)
                 }
                 return@postDelayed
             }
@@ -738,7 +738,6 @@ class BleModule(
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             Log.d(TAG, "onConnectionStateChange: address=${g.device.address} status=$status newState=$newState")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                reconnectByScanPending = false
                 _connectionState.value = true
                 _connectingSince.value = null
                 _connectedDeviceName.value = g.device.name
@@ -766,9 +765,8 @@ class BleModule(
                 // the specific status code, as long as shouldReconnect is still true.
                 if (shouldReconnect && wasCurrent) {
                     if (reconnectByScan(droppedProtocol, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
-                        reconnectByScanPending = true
                         Log.d(TAG, "reconnect: unbonded HRS device, its address rotates; rescanning instead of autoConnect")
-                        mainHandler.post { if (gatt == null && !_connectionState.value) startScan() }
+                        mainHandler.post { if (gatt == null && !_connectionState.value) startScan(reconnect = true) }
                     } else {
                         val remembered = targetAddress ?: addressStore.getRemembered()
                         val adapter = bluetoothAdapter
