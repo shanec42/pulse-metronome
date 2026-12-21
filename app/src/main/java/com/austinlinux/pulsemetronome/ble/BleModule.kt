@@ -345,6 +345,12 @@ class BleModule(
     fun connectTo(address: String, waitForAdvertising: Boolean = false) {
         _pendingChoice.value = null
         val adapter = bluetoothAdapter ?: return
+        // One GATT client: an automatic connect may have started while the picker was open.
+        if (gatt != null) {
+            Log.d(TAG, "connectTo(): closing pending or live client before connecting to $address")
+            gatt?.close()
+            gatt = null
+        }
         val device = adapter.getRemoteDevice(address)
         targetAddress = address
         discoveryFailures = 0
@@ -761,6 +767,8 @@ class BleModule(
                     _scanResults.tryEmit(ScanOutcome.AutoConnected(only.address))
                     val device = adapter.getRemoteDevice(only.address)
                     targetAddress = only.address
+                    // Close the sheet: a pick during this connect would otherwise replace its client.
+                    _pendingChoice.value = null
                     // Direct connect for the same reason as connectTo(): autoConnect = true never
                     // completed after a fresh scan, and the next rescan then cancelled it.
                     gatt = device.connectGatt(context, false, gattCallback)
@@ -772,6 +780,7 @@ class BleModule(
                     if (preferred != null) {
                         Log.d(TAG, "startScan(): ${found.size} matches, connecting to known device ${preferred.address}")
                         targetAddress = preferred.address
+                        _pendingChoice.value = null
                         gatt = adapter.getRemoteDevice(preferred.address).connectGatt(context, false, gattCallback)
                     } else {
                         _scanResults.tryEmit(ScanOutcome.MultipleFound(found.values.toList()))
