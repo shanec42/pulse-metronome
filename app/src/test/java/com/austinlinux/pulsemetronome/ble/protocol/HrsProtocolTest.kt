@@ -1,7 +1,7 @@
 package com.austinlinux.pulsemetronome.ble.protocol
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Synthetic records built from the Bluetooth SIG Heart Rate Service spec (not captured from a device).
@@ -37,6 +37,6 @@ class HrsProtocolTest {
         assertEquals(ProtocolId.PLX, ProtocolRegistry.forAdvertisement(null, setOf(uuid16(0x1822), uuid16(0x180D)))?.id)
         assertEquals(ProtocolId.PLX, ProtocolRegistry.forGatt(setOf(uuid16(0x2A5F), uuid16(0x2A37)))?.id)
         assertEquals(ProtocolId.HRS, ProtocolRegistry.all.last().id)
-        assertFalse(HrsProtocol.tested)
+        assertTrue(HrsProtocol.tested)
     }
 }

@@ -3,12 +3,12 @@ package com.austinlinux.pulsemetronome.ble.protocol
 import java.util.UUID
 
 /**
- * Bluetooth SIG Heart Rate Service (0x180D), Heart Rate Measurement notifications (untested on
- * hardware). Used by Fitbit and Pixel Watch heart-rate sharing. Carries pulse only, no SpO2.
+ * Bluetooth SIG Heart Rate Service (0x180D), Heart Rate Measurement notifications (tested on a
+ * Google Fitbit Edge). Used by Fitbit and Pixel Watch heart-rate sharing. Carries pulse only, no SpO2.
  */
 object HrsProtocol : OximeterProtocol {
     override val id = ProtocolId.HRS
-    override val tested = false
+    override val tested = true
     val SERVICE: UUID = uuid16(0x180D)
     override val advertisedServiceUuids: Set<UUID> get() = setOf(SERVICE)
     override val notifyCharacteristic: UUID = uuid16(0x2A37)   // Heart Rate Measurement
