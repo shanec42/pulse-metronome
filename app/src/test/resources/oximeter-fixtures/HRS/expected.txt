@@ -1,0 +1,5 @@
+SensorOff false
+Reading pulse=72 spo2=- pi=-
+SensorOff false
+SensorOff true
+SensorOff false

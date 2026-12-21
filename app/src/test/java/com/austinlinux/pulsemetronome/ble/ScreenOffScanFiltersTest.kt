@@ -20,9 +20,10 @@ class ScreenOffScanFiltersTest {
         assertEquals(listOf(uuid16(0xFFE0)), spec.serviceUuids)
     }
 
-    @Test fun `the registry advertises the FS20F, Berry, PLX, EMAY and Viatom services`() {
+    @Test fun `the registry advertises the FS20F, Berry, PLX, EMAY, Viatom and HRS services`() {
         val uuids: Set<UUID> = ProtocolRegistry.advertisedServiceUuids()
-        assertEquals(5, uuids.size)
+        assertEquals(6, uuids.size)
+        assertTrue(uuid16(0x180D) in uuids)
         assertTrue(uuid16(0xFFE0) in uuids)
         assertTrue(uuid16(0x1822) in uuids)
     }

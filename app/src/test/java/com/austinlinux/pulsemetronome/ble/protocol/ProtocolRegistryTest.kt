@@ -16,7 +16,7 @@ class ProtocolRegistryTest {
     }
     @Test fun `an unknown device matches nothing`() {
         assertNull(ProtocolRegistry.forAdvertisement("Galaxy Buds", emptySet()))
-        assertNull(ProtocolRegistry.forGatt(setOf(uuid16(0x2A37))))
+        assertNull(ProtocolRegistry.forGatt(setOf(uuid16(0x2A19))))
     }
     @Test fun `gatt picks fs20f over ks60fw when a unit exposes both`() {
         assertEquals(ProtocolId.FS20F, ProtocolRegistry.forGatt(setOf(ffe4, nusTx))?.id)

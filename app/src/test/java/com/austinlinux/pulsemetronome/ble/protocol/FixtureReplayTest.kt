@@ -36,4 +36,6 @@ class FixtureReplayTest {
     @Test fun `EMAY stream replays to the expected events`() = replay(ProtocolId.EMAY, "EMAY", "stream.hex")
     // Synthetic Viatom live-values response, split across two notifications (not captured from a device).
     @Test fun `VIATOM stream replays to the expected events`() = replay(ProtocolId.VIATOM, "VIATOM", "stream.hex")
+    // Synthetic Heart Rate Service notifications derived from the Bluetooth SIG spec (not captured from a device).
+    @Test fun `HRS stream replays to the expected events`() = replay(ProtocolId.HRS, "HRS", "stream.hex")
 }

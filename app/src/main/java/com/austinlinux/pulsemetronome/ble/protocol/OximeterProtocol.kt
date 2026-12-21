@@ -2,7 +2,7 @@ package com.austinlinux.pulsemetronome.ble.protocol
 
 import java.util.UUID
 
-enum class ProtocolId { FS20F, KS60FW, BERRY, PLX, EMAY, VIATOM }
+enum class ProtocolId { FS20F, KS60FW, BERRY, PLX, EMAY, VIATOM, HRS }
 
 data class KeepAlive(val command: ByteArray, val intervalMs: Long)
 
