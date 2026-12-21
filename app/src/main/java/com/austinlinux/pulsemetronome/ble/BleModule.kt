@@ -560,7 +560,7 @@ class BleModule(
         // Remembered only once a protocol matches, so a non-oximeter lookalike (e.g. an FFE0
         // advertiser) never replaces the user's remembered meter.
         if (shouldRemember(chosen.id, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
-            addressStore.remember(g.device.address)
+            addressStore.remember(g.device.address, chosen.id)
         } else {
             Log.d(TAG, "not remembering unbonded HRS device ${g.device.address}")
         }
@@ -638,6 +638,7 @@ class BleModule(
         // Debug builds: addresses already logged by logWatchAdvert this window (one line per device).
         val advertsLogged = HashSet<String>()
         val remembered = addressStore.getRemembered()
+        val rememberedProtocol = addressStore.getRememberedProtocol()
 
         val scanCallback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -645,7 +646,8 @@ class BleModule(
                 // Keep a name seen in an earlier advert: some adverts from the same device omit it.
                 val name = result.device.name ?: result.scanRecord?.deviceName ?: found[address]?.name
                 val uuids = result.scanRecord?.serviceUuids?.map { it.uuid }?.toSet().orEmpty()
-                val match = ProtocolRegistry.forAdvertisement(name, uuids)
+                val match = scanMatch(ProtocolRegistry.forAdvertisement(name, uuids)?.id, address, remembered, rememberedProtocol)
+                    ?.let { ProtocolRegistry.byId(it) }
                 if (debuggable && advertsLogged.add(address)) logWatchAdvert(result, name, uuids, match?.id, address == remembered)
                 if (match == null) return
                 found[address] = DeviceCandidate(address, result.rssi, name, match.id, match.tested)

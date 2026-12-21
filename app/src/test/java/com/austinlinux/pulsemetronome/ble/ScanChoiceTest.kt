@@ -46,6 +46,15 @@ class ScanChoiceTest {
         assertFalse(reconnectByScan(ProtocolId.KS60FW, bonded = false))
         assertFalse(reconnectByScan(null, bonded = false))
     }
+    @Test fun `an advert match wins over the remembered protocol`() =
+        assertEquals(ProtocolId.KS60FW, scanMatch(ProtocolId.KS60FW, "AA", "AA", ProtocolId.HRS))
+    @Test fun `the remembered device is matched by address when its advert matches nothing`() =
+        assertEquals(ProtocolId.HRS, scanMatch(null, "AA", "AA", ProtocolId.HRS))
+    @Test fun `another device with an unmatched advert is ignored`() =
+        assertNull(scanMatch(null, "BB", "AA", ProtocolId.HRS))
+    @Test fun `a remembered address without a stored protocol matches nothing`() =
+        assertNull(scanMatch(null, "AA", "AA", null))
+
     @Test fun `an unbonded heart-rate device is not remembered`() {
         assertFalse(shouldRemember(ProtocolId.HRS, bonded = false))
         assertTrue(shouldRemember(ProtocolId.HRS, bonded = true))

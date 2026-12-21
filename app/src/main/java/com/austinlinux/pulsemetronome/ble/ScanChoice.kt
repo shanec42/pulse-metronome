@@ -27,6 +27,10 @@ fun shouldRemember(protocol: ProtocolId, bonded: Boolean): Boolean =
 fun reconnectCandidate(found: Collection<DeviceCandidate>): String? =
     found.filter { it.protocol == ProtocolId.HRS }.singleOrNull()?.address
 
+/** The protocol a scan result is treated as: a known device can stop advertising its protocol's service, as the Fitbit Edge does after its heart-rate window. */
+fun scanMatch(advertMatch: ProtocolId?, address: String, rememberedAddress: String?, rememberedProtocol: ProtocolId?): ProtocolId? =
+    advertMatch ?: rememberedProtocol.takeIf { address == rememberedAddress }
+
 enum class ScanStartAction { OPEN, SKIP, PREEMPT }
 
 /**
