@@ -243,7 +243,7 @@ class BleModule(
     // streams) or a fresh scan finding and connecting to a DIFFERENT physical device.
     //
     // Only when NOT currently connected does it proceed: sets shouldReconnect = true, then (if
-    // useRememberedAddressFastPath) tries addressStore.getRemembered() via
+    // useRememberedAddressFastPath) tries the most recent of addressStore.knownDevices() via
     // connectGatt(autoConnect = true) first, bounded by REMEMBERED_ADDRESS_CONNECT_TIMEOUT_MS -
     // if that times out (or the fast path is disabled, or there's no remembered address),
     // falls back to a fresh scan filtered by the registered protocols.
@@ -256,7 +256,7 @@ class BleModule(
         shouldReconnect = true
         discoveryFailures = 0
 
-        val remembered = addressStore.getRemembered()
+        val remembered = addressStore.knownDevices().firstOrNull()?.address
         val adapter = bluetoothAdapter
         if (adapter == null) {
             Log.w(TAG, "scanAndConnect(): no BluetoothAdapter available (BLE unsupported or adapter null)")
@@ -536,7 +536,7 @@ class BleModule(
         val chosen = ProtocolRegistry.forGatt(uuids)
         if (chosen == null) {
             val address = g.device.address
-            if (address == targetAddress || address == addressStore.getRemembered()) {
+            if (address == targetAddress || addressStore.knownDevices().any { it.address == address }) {
                 // A device the user already chose: an unmatched layout is most likely a partial
                 // or stale discovery, so retry like any failed discovery (same 3-failure cap).
                 discoveryFailures++
@@ -637,8 +637,7 @@ class BleModule(
         val window = Any()
         // Debug builds: addresses already logged by logWatchAdvert this window (one line per device).
         val advertsLogged = HashSet<String>()
-        val remembered = addressStore.getRemembered()
-        val rememberedProtocol = addressStore.getRememberedProtocol()
+        val known = addressStore.knownDevices()
 
         val scanCallback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -646,9 +645,10 @@ class BleModule(
                 // Keep a name seen in an earlier advert: some adverts from the same device omit it.
                 val name = result.device.name ?: result.scanRecord?.deviceName ?: found[address]?.name
                 val uuids = result.scanRecord?.serviceUuids?.map { it.uuid }?.toSet().orEmpty()
-                val match = scanMatch(ProtocolRegistry.forAdvertisement(name, uuids)?.id, address, remembered, rememberedProtocol)
+                val knownDevice = known.firstOrNull { it.address == address }
+                val match = scanMatch(ProtocolRegistry.forAdvertisement(name, uuids)?.id, knownDevice?.protocol)
                     ?.let { ProtocolRegistry.byId(it) }
-                if (debuggable && advertsLogged.add(address)) logWatchAdvert(result, name, uuids, match?.id, address == remembered)
+                if (debuggable && advertsLogged.add(address)) logWatchAdvert(result, name, uuids, match?.id, knownDevice != null)
                 if (match == null) return
                 found[address] = DeviceCandidate(address, result.rssi, name, match.id, match.tested)
             }
@@ -678,7 +678,7 @@ class BleModule(
         // so the picker still sees every supported meter (name-prefix matches can't be filters).
         val screenOn = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         val filters: List<ScanFilter>? = if (screenOn) null else {
-            val spec = screenOffScanFilters(targetAddress ?: addressStore.getRemembered(), ProtocolRegistry.advertisedServiceUuids())
+            val spec = screenOffScanFilters(listOfNotNull(targetAddress) + known.map { it.address }, ProtocolRegistry.advertisedServiceUuids())
             spec.addresses.map { ScanFilter.Builder().setDeviceAddress(it).build() } +
                 spec.serviceUuids.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
         }
@@ -736,8 +736,7 @@ class BleModule(
                 else -> {
                     // During a session nothing collects the picker, so a lookalike (e.g. a generic
                     // FFE0 UART gadget) would strand it; prefer a device the user already chose.
-                    val known = targetAddress ?: addressStore.getRemembered()
-                    val preferred = resolveMultipleFound(askUser, known, found.keys)?.let { found[it] }
+                    val preferred = resolveMultipleFound(askUser, targetAddress, known.map { it.address }, found.keys)?.let { found[it] }
                     if (preferred != null) {
                         Log.d(TAG, "startScan(): ${found.size} matches, connecting to known device ${preferred.address}")
                         targetAddress = preferred.address
@@ -823,7 +822,7 @@ class BleModule(
                         targetAddress = null
                         mainHandler.post { if (gatt == null && !_connectionState.value) startScan(reconnect = true) }
                     } else {
-                        val remembered = targetAddress ?: addressStore.getRemembered()
+                        val remembered = targetAddress ?: addressStore.knownDevices().firstOrNull()?.address
                         val adapter = bluetoothAdapter
                         if (remembered != null && adapter != null) {
                             val device = adapter.getRemoteDevice(remembered)

@@ -5,10 +5,14 @@ import com.austinlinux.pulsemetronome.ble.protocol.ProtocolId
 /**
  * Which meter a scan window that found two or more resolves to, or null to show the picker.
  * A scan the user started (Setup's Scan / Rescan) always asks; an automatic one (a session's
- * reconnect, where nobody is there to choose) prefers the meter already known.
+ * reconnect, where nobody is there to choose) prefers the device connected this run, else the one
+ * known device it found; two or more known devices found still ask.
  */
-fun resolveMultipleFound(userChoosing: Boolean, knownAddress: String?, foundAddresses: Collection<String>): String? =
-    if (userChoosing) null else knownAddress?.takeIf { it in foundAddresses }
+fun resolveMultipleFound(userChoosing: Boolean, targetAddress: String?, knownAddresses: List<String>, foundAddresses: Collection<String>): String? = when {
+    userChoosing -> null
+    targetAddress != null && targetAddress in foundAddresses -> targetAddress
+    else -> knownAddresses.filter { it in foundAddresses }.distinct().singleOrNull()
+}
 
 /** The picker's list after Rescan: the meter it just closed stays listed (marked needsRestart) if the scan couldn't hear it. */
 fun withClosedMeter(found: List<DeviceCandidate>, closed: DeviceCandidate?): List<DeviceCandidate> =
@@ -28,8 +32,7 @@ fun reconnectCandidate(found: Collection<DeviceCandidate>): String? =
     found.filter { it.protocol == ProtocolId.HRS }.singleOrNull()?.address
 
 /** The protocol a scan result is treated as: a known device can stop advertising its protocol's service, as the Fitbit Edge does after its heart-rate window. */
-fun scanMatch(advertMatch: ProtocolId?, address: String, rememberedAddress: String?, rememberedProtocol: ProtocolId?): ProtocolId? =
-    advertMatch ?: rememberedProtocol.takeIf { address == rememberedAddress }
+fun scanMatch(advertMatch: ProtocolId?, knownProtocol: ProtocolId?): ProtocolId? = advertMatch ?: knownProtocol
 
 enum class ScanStartAction { OPEN, SKIP, PREEMPT }
 

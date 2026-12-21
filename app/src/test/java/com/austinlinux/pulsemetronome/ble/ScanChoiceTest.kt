@@ -11,17 +11,26 @@ class ScanChoiceTest {
     private val found = listOf("12:34:56:00:00:01", "12:34:56:00:00:02")
 
     @Test fun `a scan the user started always asks, even when the known meter is among them`() {
-        assertNull(resolveMultipleFound(userChoosing = true, knownAddress = "12:34:56:00:00:02", foundAddresses = found))
+        assertNull(resolveMultipleFound(userChoosing = true, targetAddress = null, knownAddresses = listOf("12:34:56:00:00:02"), foundAddresses = found))
     }
 
     @Test fun `an automatic scan reconnects to the known meter when it is found`() {
-        assertEquals("12:34:56:00:00:02", resolveMultipleFound(userChoosing = false, knownAddress = "12:34:56:00:00:02", foundAddresses = found))
+        assertEquals("12:34:56:00:00:02", resolveMultipleFound(userChoosing = false, targetAddress = null, knownAddresses = listOf("12:34:56:00:00:02"), foundAddresses = found))
     }
 
     @Test fun `an automatic scan asks when the known meter is not among them`() {
-        assertNull(resolveMultipleFound(userChoosing = false, knownAddress = "AA:BB:CC:DD:EE:FF", foundAddresses = found))
-        assertNull(resolveMultipleFound(userChoosing = false, knownAddress = null, foundAddresses = found))
+        assertNull(resolveMultipleFound(userChoosing = false, targetAddress = null, knownAddresses = listOf("AA:BB:CC:DD:EE:FF"), foundAddresses = found))
+        assertNull(resolveMultipleFound(userChoosing = false, targetAddress = null, knownAddresses = emptyList(), foundAddresses = found))
     }
+
+    @Test fun `an automatic scan connects the one known device it found`() =
+        assertEquals("B", resolveMultipleFound(false, null, listOf("Z", "B"), listOf("A", "B")))
+    @Test fun `an automatic scan that finds two known devices shows the picker`() =
+        assertNull(resolveMultipleFound(false, null, listOf("A", "B"), listOf("A", "B", "C")))
+    @Test fun `the device connected this run wins over other known devices`() =
+        assertEquals("A", resolveMultipleFound(false, "A", listOf("B", "A"), listOf("A", "B")))
+    @Test fun `a user scan always shows the picker`() =
+        assertNull(resolveMultipleFound(true, "A", listOf("A"), listOf("A", "B")))
 
     private val ks = DeviceCandidate("12:34:56:00:00:01", 0, "KS-60FW 0001")
     private val fs = DeviceCandidate("12:34:56:00:00:02", -70, "VTM 20F")
@@ -46,14 +55,12 @@ class ScanChoiceTest {
         assertFalse(reconnectByScan(ProtocolId.KS60FW, bonded = false))
         assertFalse(reconnectByScan(null, bonded = false))
     }
-    @Test fun `an advert match wins over the remembered protocol`() =
-        assertEquals(ProtocolId.KS60FW, scanMatch(ProtocolId.KS60FW, "AA", "AA", ProtocolId.HRS))
-    @Test fun `the remembered device is matched by address when its advert matches nothing`() =
-        assertEquals(ProtocolId.HRS, scanMatch(null, "AA", "AA", ProtocolId.HRS))
-    @Test fun `another device with an unmatched advert is ignored`() =
-        assertNull(scanMatch(null, "BB", "AA", ProtocolId.HRS))
-    @Test fun `a remembered address without a stored protocol matches nothing`() =
-        assertNull(scanMatch(null, "AA", "AA", null))
+    @Test fun `a known device's stored protocol matches when its advert does not`() =
+        assertEquals(ProtocolId.HRS, scanMatch(null, ProtocolId.HRS))
+    @Test fun `an advert match wins over a stored protocol`() =
+        assertEquals(ProtocolId.KS60FW, scanMatch(ProtocolId.KS60FW, ProtocolId.HRS))
+    @Test fun `an unknown device with an unmatched advert matches nothing`() =
+        assertNull(scanMatch(null, null))
 
     @Test fun `an unbonded heart-rate device is not remembered`() {
         assertFalse(shouldRemember(ProtocolId.HRS, bonded = false))
