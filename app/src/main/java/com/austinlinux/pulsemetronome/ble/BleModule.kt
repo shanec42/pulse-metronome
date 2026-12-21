@@ -69,6 +69,8 @@ private const val OP_TIMEOUT_MS = 3_000L
 // A refused writeDescriptor/writeCharacteristic (stack busy) is retried once after this delay.
 private const val OP_RETRY_DELAY_MS = 50L
 private const val MAX_DISCOVERY_FAILURES = 3
+// Debug advert logging: names of watches that share heart rate (Fitbit Edge/Air/Charge, Pixel Watch).
+private val WATCH_NAME_HINTS = listOf("Fitbit", "Charge", "Edge", "Air", "Pixel Watch")
 private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
 
 /** Pause between Rescan closing a meter and its scan, so a meter that comes back by itself is heard. */
@@ -633,6 +635,9 @@ class BleModule(
         }
         val found = LinkedHashMap<String, DeviceCandidate>()
         val window = Any()
+        // Debug builds: addresses already logged by logWatchAdvert this window (one line per device).
+        val advertsLogged = HashSet<String>()
+        val remembered = addressStore.getRemembered()
 
         val scanCallback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -640,7 +645,9 @@ class BleModule(
                 // Keep a name seen in an earlier advert: some adverts from the same device omit it.
                 val name = result.device.name ?: result.scanRecord?.deviceName ?: found[address]?.name
                 val uuids = result.scanRecord?.serviceUuids?.map { it.uuid }?.toSet().orEmpty()
-                val match = ProtocolRegistry.forAdvertisement(name, uuids) ?: return
+                val match = ProtocolRegistry.forAdvertisement(name, uuids)
+                if (debuggable && advertsLogged.add(address)) logWatchAdvert(result, name, uuids, match?.id, address == remembered)
+                if (match == null) return
                 found[address] = DeviceCandidate(address, result.rssi, name, match.id, match.tested)
             }
 
@@ -739,6 +746,17 @@ class BleModule(
                 }
             }
         }, SCAN_WINDOW_MS)
+    }
+
+    /** Debug builds: logs a heart-rate, watch-named or remembered device's advert, matched or not, so a watch the scan misses shows what it sent. */
+    private fun logWatchAdvert(result: ScanResult, name: String?, uuids: Set<UUID>, match: ProtocolId?, isRemembered: Boolean) {
+        val hrs = HrsProtocol.SERVICE in uuids
+        val watchName = name != null && WATCH_NAME_HINTS.any { name.contains(it, ignoreCase = true) }
+        if (!hrs && !watchName && !isRemembered) return
+        val record = result.scanRecord
+        val manufacturers = record?.manufacturerSpecificData?.let { data -> (0 until data.size()).map { "%04X".format(data.keyAt(it)) } }.orEmpty()
+        Log.d(TAG, "advert: ${result.device.address} name=$name rssi=${result.rssi} connectable=${result.isConnectable} " +
+            "services=$uuids manufacturers=$manufacturers remembered=$isRemembered match=$match")
     }
 
     // GattCallback implementation (once connecting, regardless of how the address was chosen)
