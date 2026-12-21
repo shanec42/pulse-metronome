@@ -1,7 +1,10 @@
 package com.austinlinux.pulsemetronome.ble
 
+import com.austinlinux.pulsemetronome.ble.protocol.ProtocolId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScanChoiceTest {
@@ -35,6 +38,27 @@ class ScanChoiceTest {
 
     @Test fun `with nothing closed the list is just what was found`() {
         assertEquals(listOf(fs), withClosedMeter(found = listOf(fs), closed = null))
+    }
+
+    @Test fun `an unbonded heart-rate device reconnects by scanning`() {
+        assertTrue(reconnectByScan(ProtocolId.HRS, bonded = false))
+        assertFalse(reconnectByScan(ProtocolId.HRS, bonded = true))
+        assertFalse(reconnectByScan(ProtocolId.KS60FW, bonded = false))
+        assertFalse(reconnectByScan(null, bonded = false))
+    }
+    @Test fun `an unbonded heart-rate device is not remembered`() {
+        assertFalse(shouldRemember(ProtocolId.HRS, bonded = false))
+        assertTrue(shouldRemember(ProtocolId.HRS, bonded = true))
+        assertTrue(shouldRemember(ProtocolId.KS60FW, bonded = false))
+    }
+    @Test fun `reconnect scan takes only a lone heart-rate device`() {
+        val hrs = DeviceCandidate("AA", -50, null, ProtocolId.HRS)
+        val hrs2 = DeviceCandidate("BB", -60, null, ProtocolId.HRS)
+        val oxi = DeviceCandidate("CC", -40, "KS-60FW 3C1A", ProtocolId.KS60FW)
+        assertEquals("AA", reconnectCandidate(listOf(hrs, oxi)))
+        assertNull(reconnectCandidate(listOf(hrs, hrs2)))
+        assertNull(reconnectCandidate(listOf(oxi)))
+        assertNull(reconnectCandidate(emptyList()))
     }
 }
 

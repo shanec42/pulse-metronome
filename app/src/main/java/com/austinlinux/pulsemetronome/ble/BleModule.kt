@@ -73,6 +73,8 @@ private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B3
 
 /** Pause between Rescan closing a meter and its scan, so a meter that comes back by itself is heard. */
 private const val RESCAN_SETTLE_MS = 2_000L
+/** Pause before an unbonded HRS device's reconnect scan runs again after a window that didn't find exactly one. */
+private const val RECONNECT_RESCAN_DELAY_MS = 2_000L
 
 data class DeviceCandidate(
     val address: String,
@@ -139,6 +141,12 @@ class BleModule(
     // this, a failed discovery on a newly picked device would reconnect to the old one.
     // @Volatile because DISCONNECTED reads it on a binder thread.
     @Volatile private var targetAddress: String? = null
+    // The protocol of the current link, kept for DISCONNECTED (binder thread), which runs after
+    // the posted resetLinkState() may already have cleared `protocol`.
+    @Volatile private var linkProtocolId: ProtocolId? = null
+    // An unbonded HRS device dropped and its reconnect is scanning (its address rotates). Set on
+    // the binder thread, read by the scan window's close on mainHandler.
+    @Volatile private var reconnectByScanPending = false
     // Consecutive failed discoveries; at MAX_DISCOVERY_FAILURES auto-reconnect stops so a stale
     // GATT cache (e.g. status 129 every time) can't loop disconnect/reconnect forever.
     private var discoveryFailures = 0
@@ -377,6 +385,8 @@ class BleModule(
         _connectedDeviceName.value = null
         gatt?.close()
         gatt = null
+        reconnectByScanPending = false
+        linkProtocolId = null
         _connectionState.value = false
         _latestValidPulse.value = null
         afterClose?.let { afterClose = null; it() }
@@ -548,13 +558,18 @@ class BleModule(
         Log.d(TAG, "onServicesDiscovered: protocol chosen=${chosen.id} (by GATT), subscribing to ${chosen.notifyCharacteristic}")
         // Remembered only once a protocol matches, so a non-oximeter lookalike (e.g. an FFE0
         // advertiser) never replaces the user's remembered meter.
-        addressStore.remember(g.device.address)
+        if (shouldRemember(chosen.id, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
+            addressStore.remember(g.device.address)
+        } else {
+            Log.d(TAG, "not remembering unbonded HRS device ${g.device.address}")
+        }
         discoveryFailures = 0
         _connectedDeviceName.value = g.device.name
         ops.clear()
         cancelKeepAlive()
         cancelOpTimer()
         protocol = chosen
+        linkProtocolId = chosen.id
         decoder = chosen.newDecoder()
         val notifyChar = allCharacteristics.firstOrNull { it.uuid == chosen.notifyCharacteristic }
         if (notifyChar != null) g.setCharacteristicNotification(notifyChar, true)
@@ -645,6 +660,19 @@ class BleModule(
             _scanInProgressSince.value = null
             scanner.stopScan(scanCallback)
             Log.d(TAG, "startScan(): window closed, matched candidates=${found.size} (${found.values.map { "${it.address}/${it.protocol}" }})")
+            if (reconnectByScanPending) {
+                // Nobody is choosing mid-session, so no ScanOutcome: connect to a lone HRS device or scan again.
+                val addr = reconnectCandidate(found.values)
+                if (addr != null) {
+                    Log.d(TAG, "startScan(): reconnect scan found HRS device $addr, connecting")
+                    targetAddress = addr
+                    gatt = adapter.getRemoteDevice(addr).connectGatt(context, false, gattCallback)
+                } else if (shouldReconnect) {
+                    Log.d(TAG, "startScan(): reconnect scan found no lone HRS device, rescanning in ${RECONNECT_RESCAN_DELAY_MS}ms")
+                    mainHandler.postDelayed({ if (gatt == null && !_connectionState.value) startScan() }, RECONNECT_RESCAN_DELAY_MS)
+                }
+                return@postDelayed
+            }
             val listed = withClosedMeter(found.values.toList(), if (askUser) closedMeter else null)
             if (listed.any { it.needsRestart }) {
                 // The user asked to choose, and the meter just closed may only come back after a restart.
@@ -710,6 +738,7 @@ class BleModule(
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             Log.d(TAG, "onConnectionStateChange: address=${g.device.address} status=$status newState=$newState")
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                reconnectByScanPending = false
                 _connectionState.value = true
                 _connectingSince.value = null
                 _connectedDeviceName.value = g.device.name
@@ -729,21 +758,30 @@ class BleModule(
                 // rescanAndChoose() must not autoConnect the old meter beside the one being picked.
                 val wasCurrent = gatt === g
                 if (wasCurrent) gatt = null
+                // Cleared at once so a later oximeter's failed discovery isn't treated as HRS. Only
+                // the current link's drop clears it, so a late callback can't wipe a newer link's.
+                val droppedProtocol = if (wasCurrent) linkProtocolId.also { linkProtocolId = null } else null
                 // GATT status 133 (GATT_ERROR, common spurious connection failure) is treated
                 // as retriable, not terminal - the reconnect attempt below runs regardless of
                 // the specific status code, as long as shouldReconnect is still true.
                 if (shouldReconnect && wasCurrent) {
-                    val remembered = targetAddress ?: addressStore.getRemembered()
-                    val adapter = bluetoothAdapter
-                    if (remembered != null && adapter != null) {
-                        val device = adapter.getRemoteDevice(remembered)
-                        // Self-reference via `this` (the anonymous BluetoothGattCallback
-                        // instance) rather than the `gattCallback` property name - referencing
-                        // the property by name from within its own initializer is a compile
-                        // error ("Variable 'gattCallback' must be initialized"), but `this`
-                        // inside the object expression's own method body is always valid since
-                        // the object is fully constructed by the time any callback method runs.
-                        gatt = device.connectGatt(context, true, this)
+                    if (reconnectByScan(droppedProtocol, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
+                        reconnectByScanPending = true
+                        Log.d(TAG, "reconnect: unbonded HRS device, its address rotates; rescanning instead of autoConnect")
+                        mainHandler.post { if (gatt == null && !_connectionState.value) startScan() }
+                    } else {
+                        val remembered = targetAddress ?: addressStore.getRemembered()
+                        val adapter = bluetoothAdapter
+                        if (remembered != null && adapter != null) {
+                            val device = adapter.getRemoteDevice(remembered)
+                            // Self-reference via `this` (the anonymous BluetoothGattCallback
+                            // instance) rather than the `gattCallback` property name - referencing
+                            // the property by name from within its own initializer is a compile
+                            // error ("Variable 'gattCallback' must be initialized"), but `this`
+                            // inside the object expression's own method body is always valid since
+                            // the object is fully constructed by the time any callback method runs.
+                            gatt = device.connectGatt(context, true, this)
+                        }
                     }
                 }
             }

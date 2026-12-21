@@ -1,5 +1,7 @@
 package com.austinlinux.pulsemetronome.ble
 
+import com.austinlinux.pulsemetronome.ble.protocol.ProtocolId
+
 /**
  * Which meter a scan window that found two or more resolves to, or null to show the picker.
  * A scan the user started (Setup's Scan / Rescan) always asks; an automatic one (a session's
@@ -12,3 +14,15 @@ fun resolveMultipleFound(userChoosing: Boolean, knownAddress: String?, foundAddr
 fun withClosedMeter(found: List<DeviceCandidate>, closed: DeviceCandidate?): List<DeviceCandidate> =
     if (closed == null || found.any { it.address == closed.address }) found
     else found + closed.copy(needsRestart = true)
+
+/** An unbonded heart-rate device reconnects by scanning, because its private address rotates and autoConnect would wait on a dead one. */
+fun reconnectByScan(protocol: ProtocolId?, bonded: Boolean): Boolean =
+    protocol == ProtocolId.HRS && !bonded
+
+/** An unbonded heart-rate device isn't remembered: a non-bonding Central must not save the device, and its address would be dead anyway. */
+fun shouldRemember(protocol: ProtocolId, bonded: Boolean): Boolean =
+    protocol != ProtocolId.HRS || bonded
+
+/** The device a reconnect scan connects to: only a lone heart-rate device, since the "known" address is dead and can't pick between several. */
+fun reconnectCandidate(found: Collection<DeviceCandidate>): String? =
+    found.filter { it.protocol == ProtocolId.HRS }.singleOrNull()?.address
