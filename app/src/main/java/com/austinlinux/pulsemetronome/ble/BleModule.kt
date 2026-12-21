@@ -763,6 +763,10 @@ class BleModule(
                 0 -> _scanResults.tryEmit(ScanOutcome.NoneFound)
                 1 -> {
                     val only = found.values.first()
+                    if (!mayAutoConnect(askUser, _pendingChoice.value != null)) {
+                        Log.d(TAG, "startScan(): a device choice is open; not auto-connecting ${only.address}")
+                        return@postDelayed
+                    }
                     Log.d(TAG, "startScan(): single match, connecting to ${only.address}")
                     _scanResults.tryEmit(ScanOutcome.AutoConnected(only.address))
                     val device = adapter.getRemoteDevice(only.address)
@@ -778,6 +782,10 @@ class BleModule(
                     // FFE0 UART gadget) would strand it; prefer a device the user already chose.
                     val preferred = resolveMultipleFound(askUser, targetAddress, known.map { it.address }, found.keys)?.let { found[it] }
                     if (preferred != null) {
+                        if (!mayAutoConnect(askUser, _pendingChoice.value != null)) {
+                            Log.d(TAG, "startScan(): a device choice is open; not auto-connecting ${preferred.address}")
+                            return@postDelayed
+                        }
                         Log.d(TAG, "startScan(): ${found.size} matches, connecting to known device ${preferred.address}")
                         targetAddress = preferred.address
                         _pendingChoice.value = null

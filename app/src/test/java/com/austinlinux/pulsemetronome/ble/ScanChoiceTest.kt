@@ -96,6 +96,12 @@ class ScanChoiceTest {
         assertFalse(shouldAlertChoice(two, two))
         assertFalse(shouldAlertChoice(two, null))
     }
+    @Test fun `an automatic window does not connect on its own while a choice is open`() {
+        assertFalse(mayAutoConnect(askUser = false, choiceOpen = true))
+        assertTrue(mayAutoConnect(askUser = false, choiceOpen = false))
+        assertTrue(mayAutoConnect(askUser = true, choiceOpen = true))
+        assertTrue(mayAutoConnect(askUser = true, choiceOpen = false))
+    }
     @Test fun `after a dismiss automatic rescans stop offering the choice`() {
         assertTrue(offersChoice(dismissed = false))
         assertFalse(offersChoice(dismissed = true))

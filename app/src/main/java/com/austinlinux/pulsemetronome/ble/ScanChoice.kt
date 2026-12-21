@@ -37,6 +37,9 @@ fun scanMatch(advertMatch: ProtocolId?, knownProtocol: ProtocolId?): ProtocolId?
 /** Whether an automatic scan offers the in-session picker: not after the user dismissed it (the Live screen's Scan offers it again). */
 fun offersChoice(dismissed: Boolean): Boolean = !dismissed
 
+/** An automatic window must not decide for the user while the picker is open; a scan the user started still connects. */
+fun mayAutoConnect(askUser: Boolean, choiceOpen: Boolean): Boolean = askUser || !choiceOpen
+
 /** Alert only when a choice newly appears: each 12 s auto-rescan re-sets the same list while the sheet is open. */
 fun shouldAlertChoice(previous: List<DeviceCandidate>?, current: List<DeviceCandidate>?): Boolean =
     previous == null && current != null
