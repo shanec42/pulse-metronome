@@ -60,5 +60,19 @@ class ScanChoiceTest {
         assertNull(reconnectCandidate(listOf(oxi)))
         assertNull(reconnectCandidate(emptyList()))
     }
+    @Test fun `a requested scan pre-empts an open reconnect window`() {
+        assertEquals(ScanStartAction.PREEMPT, scanStartAction(openWindowIsReconnect = true, requestIsReconnect = false))
+    }
+    @Test fun `a reconnect scan skips while any window is open`() {
+        assertEquals(ScanStartAction.SKIP, scanStartAction(openWindowIsReconnect = true, requestIsReconnect = true))
+        assertEquals(ScanStartAction.SKIP, scanStartAction(openWindowIsReconnect = false, requestIsReconnect = true))
+    }
+    @Test fun `a requested scan skips while another requested window is open`() {
+        assertEquals(ScanStartAction.SKIP, scanStartAction(openWindowIsReconnect = false, requestIsReconnect = false))
+    }
+    @Test fun `with no window open any scan opens`() {
+        assertEquals(ScanStartAction.OPEN, scanStartAction(openWindowIsReconnect = null, requestIsReconnect = false))
+        assertEquals(ScanStartAction.OPEN, scanStartAction(openWindowIsReconnect = null, requestIsReconnect = true))
+    }
 }
 

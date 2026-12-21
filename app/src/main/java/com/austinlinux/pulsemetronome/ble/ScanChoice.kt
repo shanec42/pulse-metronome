@@ -26,3 +26,16 @@ fun shouldRemember(protocol: ProtocolId, bonded: Boolean): Boolean =
 /** The device a reconnect scan connects to: only a lone heart-rate device, since the "known" address is dead and can't pick between several. */
 fun reconnectCandidate(found: Collection<DeviceCandidate>): String? =
     found.filter { it.protocol == ProtocolId.HRS }.singleOrNull()?.address
+
+enum class ScanStartAction { OPEN, SKIP, PREEMPT }
+
+/**
+ * What a new scan does given the open window ([openWindowIsReconnect] null when none is open).
+ * Only a requested scan pre-empts, and only a reconnect window: that loop keeps a window open most
+ * of the time, so Setup's Scan would otherwise be skipped and show nothing.
+ */
+fun scanStartAction(openWindowIsReconnect: Boolean?, requestIsReconnect: Boolean): ScanStartAction = when {
+    openWindowIsReconnect == null -> ScanStartAction.OPEN
+    openWindowIsReconnect && !requestIsReconnect -> ScanStartAction.PREEMPT
+    else -> ScanStartAction.SKIP
+}

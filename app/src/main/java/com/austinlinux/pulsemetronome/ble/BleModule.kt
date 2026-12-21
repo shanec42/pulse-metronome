@@ -74,7 +74,10 @@ private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B3
 /** Pause between Rescan closing a meter and its scan, so a meter that comes back by itself is heard. */
 private const val RESCAN_SETTLE_MS = 2_000L
 /** Pause before an unbonded HRS device's reconnect scan runs again after a window that didn't find exactly one. */
-private const val RECONNECT_RESCAN_DELAY_MS = 2_000L
+// 4 s window + 4 s pause = 8 s cadence: at 2 s the loop hit Android's 5 startScan / 30 s limit (error 6).
+private const val RECONNECT_RESCAN_DELAY_MS = 4_000L
+/** Pause before a reconnect scan runs again after its window failed to start (e.g. SCANNING_TOO_FREQUENTLY). */
+private const val RECONNECT_SCAN_FAILED_BACKOFF_MS = 10_000L
 
 data class DeviceCandidate(
     val address: String,
@@ -591,11 +594,33 @@ class BleModule(
     //    ScanOutcome.MultipleFound(candidates.values.toList()) and STOP - do not auto-connect to
     //    any of them. Waits for an explicit connectTo(address) call.
     private var currentScanWindow: Any? = null
+    // The open window's kind and callback, so a requested scan can stop a reconnect window.
+    // Set and cleared together with currentScanWindow (main thread).
+    private var currentScanIsReconnect = false
+    private var currentScanCallback: ScanCallback? = null
+
+    /** Marks no scan window open (main thread); the window's own timer then sees it no longer owns the token. */
+    private fun clearScanWindow() {
+        currentScanWindow = null
+        currentScanIsReconnect = false
+        currentScanCallback = null
+        _scanInProgressSince.value = null
+    }
 
     private fun startScan(askUser: Boolean = false, closedMeter: DeviceCandidate? = null, reconnect: Boolean = false) {
         // One window at a time: the single-slot scan state (and the one-GATT-client invariant,
         // since each window may connectGatt on a match) would break if windows overlapped.
-        if (_scanInProgressSince.value != null) { Log.d(TAG, "startScan(): window already open, skipping"); return }
+        val windowOpen = _scanInProgressSince.value != null
+        when (scanStartAction(if (windowOpen) currentScanIsReconnect else null, reconnect)) {
+            ScanStartAction.SKIP -> { Log.d(TAG, "startScan(): window already open, skipping"); return }
+            ScanStartAction.PREEMPT -> {
+                Log.d(TAG, "startScan(): pre-empting reconnect window for a requested scan")
+                currentScanCallback?.let { cb -> runCatching { bluetoothAdapter?.bluetoothLeScanner?.stopScan(cb) } }
+                // Its close runnable no longer owns the token, so it returns without acting.
+                clearScanWindow()
+            }
+            ScanStartAction.OPEN -> Unit
+        }
         val adapter = bluetoothAdapter
         if (adapter == null) {
             Log.w(TAG, "startScan(): no BluetoothAdapter")
@@ -623,8 +648,15 @@ class BleModule(
                 Log.e(TAG, "onScanFailed: errorCode=$errorCode")
                 // Only this window may clear shared state; its timer then sees the token gone and no-ops.
                 if (currentScanWindow === window) {
-                    currentScanWindow = null
-                    _scanInProgressSince.value = null
+                    clearScanWindow()
+                    // The window's close runnable now no-ops, so the reconnect loop would end here.
+                    // Callbacks arrive on the main looper; mainHandler keeps the restart there regardless.
+                    if (reconnect) {
+                        Log.d(TAG, "onScanFailed: reconnect scan failed, retrying in ${RECONNECT_SCAN_FAILED_BACKOFF_MS}ms")
+                        mainHandler.postDelayed({
+                            if (shouldReconnect && gatt == null && !_connectionState.value) startScan(reconnect = true)
+                        }, RECONNECT_SCAN_FAILED_BACKOFF_MS)
+                    }
                 }
             }
         }
@@ -646,14 +678,15 @@ class BleModule(
         // Mark the window open before starting the scan, so an onScanFailed for this window
         // always finds both the token and the timestamp set and clears them together.
         currentScanWindow = window
+        currentScanIsReconnect = reconnect
+        currentScanCallback = scanCallback
         _scanInProgressSince.value = SystemClock.elapsedRealtime()
         scanner.startScan(filters, settings, scanCallback)
 
         mainHandler.postDelayed({
-            // A failed window already cleared its state; a newer window may own it now.
+            // A failed or pre-empted window already cleared its state; a newer window may own it now.
             if (currentScanWindow !== window) return@postDelayed
-            currentScanWindow = null
-            _scanInProgressSince.value = null
+            clearScanWindow()
             scanner.stopScan(scanCallback)
             Log.d(TAG, "startScan(): window closed, matched candidates=${found.size} (${found.values.map { "${it.address}/${it.protocol}" }})")
             if (reconnect) {
@@ -766,6 +799,8 @@ class BleModule(
                 if (shouldReconnect && wasCurrent) {
                     if (reconnectByScan(droppedProtocol, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
                         Log.d(TAG, "reconnect: unbonded HRS device, its address rotates; rescanning instead of autoConnect")
+                        // The address is dead: left set, a later scan would prefer it over the remembered meter.
+                        targetAddress = null
                         mainHandler.post { if (gatt == null && !_connectionState.value) startScan(reconnect = true) }
                     } else {
                         val remembered = targetAddress ?: addressStore.getRemembered()
