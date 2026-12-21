@@ -777,7 +777,7 @@ class BleModule(
     //    sealed type) - this is what SessionEngine's onReconnected() is wired to in Task 16,
     //    and it's what clears SignalLossTracker.disconnected after a reconnect. Without
     //    emitting this, signal loss becomes permanent after the first disconnect (see Task 9's
-    //    wiring contract note). addressStore.remember(address) is NOT called here but in
+    //    wiring contract note). addressStore.remember(address, protocol) is NOT called here but in
     //    onServicesDiscovered once a protocol matches, so a chosen oximeter (whether
     //    auto-connected or user-picked) becomes the remembered address for next launch and a
     //    non-oximeter never does.
