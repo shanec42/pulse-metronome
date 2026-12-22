@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.austinlinux.pulsemetronome.BuildConfig
 import com.austinlinux.pulsemetronome.engine.SessionState
 import com.austinlinux.pulsemetronome.source.PulseSourceKind
 import com.austinlinux.pulsemetronome.source.needsPhoneBluetooth
@@ -316,7 +317,7 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
                     if (current.targetReached && !current.monitor) StatusChip("Target reached", PmColors.Brass, PmColors.Background)
                     Box(Modifier.weight(1f))
                     val headMs = SessionStateBus.audioPlaybackHeadPositionMs?.invoke()
-                    if (headMs != null) {
+                    if (BuildConfig.DEBUG_TOOLS && headMs != null) {
                         Text("beat head ${formatElapsed(headMs)}", color = PmColors.Dim, style = TextStyle(fontFamily = PmFonts.Mono, fontSize = 11.sp))
                     }
                 }
