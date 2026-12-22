@@ -46,9 +46,10 @@ class SessionGraphModelTest {
     }
 
     @Test fun `y range pads by 3 and rounds to tens, ticks every 10`() {
-        val m = SessionGraphModel.from(listOf(s(20, 84, 80), s(40, 59, 61)), start, null)
-        assertEquals(50, m.yMin)  // floor((59-3)/10)*10 = 50
-        assertEquals(90, m.yMax)  // ceil((84+3)/10)*10 = 90
+        // Extremes sit on tens boundaries, so an unpadded range would stop at 60..80.
+        val m = SessionGraphModel.from(listOf(s(20, 80, 78), s(40, 60, 61)), start, null)
+        assertEquals(50, m.yMin)  // floor((60-3)/10)*10 = 50
+        assertEquals(90, m.yMax)  // ceil((80+3)/10)*10 = 90
         assertEquals(listOf(50, 60, 70, 80, 90), m.yTicks)
     }
 

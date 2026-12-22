@@ -49,18 +49,16 @@ class BpmRateLimiterTest {
     @Test
     fun `seed sets current value directly without going through the cap`() {
         val limiter = BpmRateLimiter()
-        limiter.seed(75.0)
+        limiter.update(60.0)
+        limiter.seed(75.0)  // 15 bpm from 60 - update() would have capped this at 62
         assertEquals(75.0, limiter.currentValue()!!, 0.0001)
         val result = limiter.update(76.0)
         assertEquals(76.0, result, 0.0001)
     }
 
     @Test
-    fun `non-integer target within cap lands exactly on target not prev plus delta`() {
-        // Regression test for a floating-point equality gap: prev + delta can miss target
-        // by an epsilon for non-integer values, which would break SessionEngine's
-        // target_reached exact-equality check in real sessions (smoothed pulses are rarely
-        // whole numbers). update() must return `target` itself when |target - prev| <= cap.
+    fun `non-integer prev with target within cap returns target exactly`() {
+        // SessionEngine's target_reached check compares for exact equality with targetBpm.
         val limiter = BpmRateLimiter()
         limiter.seed(61.3)
         val result = limiter.update(60.0)  // delta = -1.3, within the 2.0 cap

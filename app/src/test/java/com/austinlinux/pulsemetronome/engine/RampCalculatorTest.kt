@@ -61,6 +61,13 @@ class RampCalculatorTest {
         ))
         assertEquals(0.0, roseAboveTarget.offset, 0.0001)
         assertEquals(75.0, roseAboveTarget.targetMetronomeBpm, 0.0001)
+
+        val startedBelowTarget = RampCalculator.calculate(RampInput(
+            currentPulse = 70.0, startingBpm = 55.0, targetBpm = 60.0, rampDurationMin = 30.0,
+            syncWindowMin = 3.0, elapsedMin = 20.0, maxOffset = 2.0
+        ))
+        assertEquals(0.0, startedBelowTarget.offset, 0.0)
+        assertEquals(70.0, startedBelowTarget.targetMetronomeBpm, 0.0001)
     }
 
     @Test

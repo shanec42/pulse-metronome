@@ -10,6 +10,7 @@ class RunningPulseFilterTest {
         val filter = RunningPulseFilter()
         filter.seed(90)
         assertTrue(filter.accept(91))
+        assertTrue(filter.accept(92))  // within 1 of 91 but 2 from the seed - passes only if 91 became the baseline
     }
 
     @Test
@@ -17,6 +18,13 @@ class RunningPulseFilterTest {
         val filter = RunningPulseFilter()
         filter.seed(90)
         assertFalse(filter.accept(255))
+    }
+
+    @Test
+    fun `reading 2 bpm from the baseline is rejected - just past the 1 bpm tolerance`() {
+        val filter = RunningPulseFilter()
+        filter.seed(90)
+        assertFalse(filter.accept(92))
     }
 
     @Test
@@ -61,7 +69,6 @@ class RunningPulseFilterTest {
         filter.seed(90)
         filter.accept(150)  // candidate run in progress
         filter.reset()
-        filter.seed(200)
-        assertTrue(filter.accept(201))  // fresh baseline, no leftover candidate state
+        assertTrue(filter.accept(5))  // no baseline: anything is accepted (no seed() in between to mask a no-op reset)
     }
 }

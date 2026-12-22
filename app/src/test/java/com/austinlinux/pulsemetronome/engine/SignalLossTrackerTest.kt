@@ -56,9 +56,12 @@ class SignalLossTrackerTest {
         val clock = FakeMonotonicClock()
         val tracker = SignalLossTracker(clock)
         tracker.onValidPulse()
+        clock.advanceMs(2_000L)
         tracker.onDisconnected()
         tracker.onReconnected()
         assertFalse(tracker.isSignalLost())
+        clock.advanceMs(2_000L)
+        assertTrue(tracker.isSignalLost())  // 4 s since the pulse, only 2 s since the reconnect
     }
 
     @Test
@@ -67,17 +70,6 @@ class SignalLossTrackerTest {
         val tracker = SignalLossTracker(clock)
         tracker.onValidPulse()
         tracker.onInvalidPulse()
-        assertTrue(tracker.isSignalLost())
-    }
-
-    @Test
-    fun `staleness timeout fires at exactly 4000ms with no new pulse`() {
-        val clock = FakeMonotonicClock()
-        val tracker = SignalLossTracker(clock)
-        tracker.onValidPulse()
-        clock.advanceMs(3999L)
-        assertFalse(tracker.isSignalLost())
-        clock.advanceMs(1L)
         assertTrue(tracker.isSignalLost())
     }
 
