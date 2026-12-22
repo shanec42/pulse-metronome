@@ -28,6 +28,12 @@ class SetupValidationTest {
     }
 
     @Test
+    fun `target bpm of exactly 30 or 200 passes`() {
+        assertTrue(validateSetup(targetBpm = 30, totalDurationMin = 30, rampDurationMin = 20).isValid)
+        assertTrue(validateSetup(targetBpm = 200, totalDurationMin = 30, rampDurationMin = 20).isValid)
+    }
+
+    @Test
     fun `ramp duration exceeding total duration fails`() {
         val result = validateSetup(targetBpm = 60, totalDurationMin = 20, rampDurationMin = 30)
         assertFalse(result.isValid)
@@ -41,22 +47,22 @@ class SetupValidationTest {
 
     @Test
     fun `zero or negative durations fail`() {
-        assertFalse(validateSetup(targetBpm = 60, totalDurationMin = 0, rampDurationMin = 0).isValid)
+        // Asserted by message: a zero total with a positive ramp also trips the ramp-exceeds-total check.
+        assertTrue("Total duration must be > 0" in validateSetup(60, totalDurationMin = 0, rampDurationMin = 20).errors)
+        assertEquals(listOf("Ramp duration must be > 0"), validateSetup(60, totalDurationMin = 30, rampDurationMin = 0).errors)
+        assertTrue("Total duration must be > 0" in validateSetup(60, totalDurationMin = -5, rampDurationMin = 20).errors)
+        assertEquals(listOf("Ramp duration must be > 0"), validateSetup(60, totalDurationMin = 30, rampDurationMin = -5).errors)
     }
 
     @Test
-    fun `start now pacing disabled when fallback bpm is at or below target - rate would be zero`() {
-        // Bug found in review: RampCalculator's rate = (starting_bpm - target_bpm) / ramp.
-        // Under StartMode.NOW, starting_bpm comes from the static fallback (clamped >= target
-        // in SessionEngine.resolveStartingBpmFallback, Task 9). If fallback <= target BEFORE
-        // that clamp, the clamp forces starting_bpm = target_bpm, so rate = 0 for the entire
-        // session - "Start Now" would silently do no pacing at all, just track live pulse.
+    fun `steady-BPM warning shows when fallback is at or below target`() {
+        // Warning only: Start stays enabled (see the steady-session case in the start-without-meter test).
         assertTrue(isStartNowPacingDisabled(staticFallbackStartingBpm = 70, targetBpm = 75))
         assertTrue(isStartNowPacingDisabled(staticFallbackStartingBpm = 70, targetBpm = 70))
     }
 
     @Test
-    fun `start now pacing not disabled when fallback bpm exceeds target`() {
+    fun `steady-BPM warning hidden when fallback exceeds target`() {
         assertFalse(isStartNowPacingDisabled(staticFallbackStartingBpm = 70, targetBpm = 60))
     }
 
@@ -219,6 +225,7 @@ class SetupValidationTest {
 
     @Test
     fun resolveStartMode_fitbit_matchesOximeter() {
+        // Equivalence only; the oximeter values themselves are pinned by `start mode resolves from wait-for-pulse and connection`.
         for (wait in listOf(false, true)) for (connected in listOf(false, true)) {
             assertEquals(
                 "wait=$wait connected=$connected",

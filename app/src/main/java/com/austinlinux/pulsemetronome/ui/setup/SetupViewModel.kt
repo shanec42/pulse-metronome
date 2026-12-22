@@ -127,18 +127,9 @@ fun showMayNotReachNote(
 }
 
 /**
- * True when "Start Now" (StartMode.NOW) would result in ZERO pacing for the whole session -
- * a real bug found in review, not a stretch edge case. Under StartMode.NOW, starting_bpm is
- * resolved from the static fallback BPM (clamped >= target_bpm in
- * SessionEngine.resolveStartingBpmFallback, Task 9), and RampCalculator's rate (Task 6) is
- * computed once from (starting_bpm - target_bpm) / ramp_duration. If the fallback is already
- * at or below target BEFORE that clamp applies, the clamp forces starting_bpm = target_bpm,
- * giving rate = 0 - the metronome would then just track the live pulse with no offset for the
- * entire session, silently defeating the whole point of "Start Now" pacing.
- *
- * Unlike isTargetPotentiallyUnreachable (informational only), this DISABLES the "Start Now"
- * button entirely in Task 18's Setup screen - there is no sensible session to start in this
- * configuration, not just a session that might not reach target.
+ * True when the starting BPM is at or below target, so the ramp's rate is zero and the session
+ * holds a steady BPM. Setup shows a steady-BPM warning for it; Start stays enabled (user ruling
+ * 2026-10-10).
  */
 fun isStartNowPacingDisabled(staticFallbackStartingBpm: Int, targetBpm: Int): Boolean {
     return staticFallbackStartingBpm <= targetBpm

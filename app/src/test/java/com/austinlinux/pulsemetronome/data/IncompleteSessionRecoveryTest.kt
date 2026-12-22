@@ -24,8 +24,9 @@ class FakeSessionDao : SessionDao {
 }
 
 class IncompleteSessionRecoveryTest {
+    // Which rows count as incomplete is the DAO's SQL, covered by the instrumented SessionDaoTest.
     @Test
-    fun `rows with null end timestamp are marked INCOMPLETE with recovery time`() = runBlocking {
+    fun `recovery stamps the DAO's incomplete rows with INCOMPLETE and the clock`() = runBlocking {
         val dao = FakeSessionDao()
         val incompleteId = dao.insert(SessionEntity(
             startTimestamp = 100L, endTimestamp = null, targetBpm = 60, rampDurationMin = 30,
@@ -39,7 +40,7 @@ class IncompleteSessionRecoveryTest {
         ))
 
         val recovery = IncompleteSessionRecovery(dao) { 99999L }
-        recovery.markIncompleteSessions()
+        assertEquals(listOf(incompleteId), recovery.markIncompleteSessions())
 
         assertEquals(EndReason.INCOMPLETE, dao.getById(incompleteId)!!.endReason)
         assertEquals(99999L, dao.getById(incompleteId)!!.endTimestamp)

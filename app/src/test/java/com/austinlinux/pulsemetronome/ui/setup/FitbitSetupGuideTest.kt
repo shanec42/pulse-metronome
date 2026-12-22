@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FitbitSetupGuideTest {
+    // A pin, not a behaviour test: catches an accidental edit to the published gallery links.
     @Test
     fun galleryUrls_matchSpec() {
         assertEquals(
