@@ -5,8 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-private val ks = KnownDevice("00:02:54:0B:F7:6F", ProtocolId.KS60FW)
-private val edge = KnownDevice("C1:2E:4A:22:12:3D", ProtocolId.HRS)
+private val ks = KnownDevice("00:00:5E:00:53:01", ProtocolId.KS60FW)
+private val edge = KnownDevice("00:00:5E:00:53:02", ProtocolId.HRS)
 
 class KnownDevicesTest {
     @Test fun `remembering puts the device on top`() =
@@ -31,7 +31,7 @@ class KnownDevicesTest {
 
     @Test fun `encoding writes the stored format and decodes back, including a missing protocol`() {
         val list = listOf(edge, KnownDevice("AA:BB:CC:DD:EE:FF", null), ks)
-        val stored = "C1:2E:4A:22:12:3D|HRS;AA:BB:CC:DD:EE:FF|;00:02:54:0B:F7:6F|KS60FW"
+        val stored = "00:00:5E:00:53:02|HRS;AA:BB:CC:DD:EE:FF|;00:00:5E:00:53:01|KS60FW"
         assertEquals(stored, encodeKnownDevices(list))
         assertEquals(list, decodeKnownDevices(stored))
     }
