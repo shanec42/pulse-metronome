@@ -77,8 +77,8 @@ val checkReleaseSigning by tasks.registering {
 // preReleaseBuild is created by AGP after evaluation, so it has to be matched lazily.
 tasks.matching { it.name == "preReleaseBuild" || it.name == "preWatchtestBuild" }.configureEach { dependsOn(checkReleaseSigning) }
 
-// Guards the release privacy promise: a library must not sneak INTERNET, READ_LOGS or a FileProvider
-// into the release manifest. Remedy: src/release/AndroidManifest.xml with tools:node="remove".
+// Guards the release privacy promise: a library must not sneak READ_LOGS or a FileProvider
+// into the release manifest. INTERNET is allowed (Fitbit loopback listener, 127.0.0.1 only). Remedy: src/release/AndroidManifest.xml with tools:node="remove".
 val releaseManifestFile = objects.fileProperty()
 val verifyReleaseNoNetwork by tasks.registering {
     val manifest = releaseManifestFile
@@ -86,7 +86,6 @@ val verifyReleaseNoNetwork by tasks.registering {
     doLast {
         val text = manifest.get().asFile.readText()
         val forbidden = listOf(
-            "android.permission.INTERNET",
             "android.permission.READ_LOGS",
             "androidx.core.content.FileProvider",
         ).filter { text.contains(it) }
@@ -197,7 +196,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     implementation("androidx.wear:wear-remote-interactions:1.1.0")
 
-    // Debug capture Upload only: release never links Firebase (and so never needs INTERNET).
+    // Debug capture Upload only: release never links Firebase. Release's INTERNET is only for the Fitbit loopback listener (127.0.0.1).
     val firebaseBom = platform("com.google.firebase:firebase-bom:34.19.0")
     debugImplementation(firebaseBom)
     "watchtestImplementation"(firebaseBom)
