@@ -14,6 +14,10 @@ fun resolveMultipleFound(userChoosing: Boolean, targetAddress: String?, knownAdd
     else -> knownAddresses.filter { it in foundAddresses }.distinct().singleOrNull()
 }
 
+/** Remembered devices the phone already holds a link to: a watch linked to its companion app stops advertising, so a scan can't hear it. */
+fun connectedKnownDevices(connectedAddresses: Collection<String>, known: List<KnownDevice>, alreadyFound: Set<String>): List<KnownDevice> =
+    known.filter { it.address in connectedAddresses && it.protocol != null && it.address !in alreadyFound }
+
 /** The picker's list after Rescan: the meter it just closed stays listed (marked needsRestart) if the scan couldn't hear it. */
 fun withClosedMeter(found: List<DeviceCandidate>, closed: DeviceCandidate?): List<DeviceCandidate> =
     if (closed == null || found.any { it.address == closed.address }) found

@@ -10,6 +10,22 @@ import org.junit.Test
 class ScanChoiceTest {
     private val found = listOf("12:34:56:00:00:01", "12:34:56:00:00:02")
 
+    @Test fun `a remembered device connected to the phone counts as found`() {
+        val edge = KnownDevice("C1:2E:4A:22:12:3D", ProtocolId.HRS)
+        val ks = KnownDevice("00:02:54:0B:F7:6F", ProtocolId.KS60FW)
+        assertEquals(listOf(edge), connectedKnownDevices(listOf("C1:2E:4A:22:12:3D", "AA:AA:AA:AA:AA:AA"), listOf(ks, edge), emptySet()))
+    }
+
+    @Test fun `a connected device that is not remembered is ignored`() =
+        assertEquals(emptyList<KnownDevice>(), connectedKnownDevices(listOf("AA:AA:AA:AA:AA:AA"), listOf(KnownDevice("BB:BB:BB:BB:BB:BB", ProtocolId.HRS)), emptySet()))
+
+    @Test fun `a connected known device without a stored protocol, or already heard, is not added`() {
+        val noProto = KnownDevice("C1:2E:4A:22:12:3D", null)
+        assertEquals(emptyList<KnownDevice>(), connectedKnownDevices(listOf(noProto.address), listOf(noProto), emptySet()))
+        val edge = KnownDevice("C1:2E:4A:22:12:3D", ProtocolId.HRS)
+        assertEquals(emptyList<KnownDevice>(), connectedKnownDevices(listOf(edge.address), listOf(edge), setOf(edge.address)))
+    }
+
     @Test fun `a scan the user started always asks, even when the known meter is among them`() {
         assertNull(resolveMultipleFound(userChoosing = true, targetAddress = null, knownAddresses = listOf("12:34:56:00:00:02"), foundAddresses = found))
     }

@@ -753,6 +753,13 @@ class BleModule(
                 }
                 return@postDelayed
             }
+            val connected = runCatching {
+                (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.getConnectedDevices(BluetoothProfile.GATT)
+            }.getOrNull().orEmpty()
+            for (kd in connectedKnownDevices(connected.map { it.address }, known, found.keys)) {
+                Log.d(TAG, "startScan(): known device ${kd.address} is connected to the phone; counting it as found")
+                found[kd.address] = DeviceCandidate(kd.address, 0, connected.firstOrNull { it.address == kd.address }?.name, kd.protocol, ProtocolRegistry.byId(kd.protocol!!).tested)
+            }
             val listed = withClosedMeter(found.values.toList(), if (askUser) closedMeter else null)
             if (listed.any { it.needsRestart }) {
                 // The user asked to choose, and the meter just closed may only come back after a restart.
