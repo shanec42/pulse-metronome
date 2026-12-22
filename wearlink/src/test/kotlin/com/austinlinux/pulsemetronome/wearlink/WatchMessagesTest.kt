@@ -23,6 +23,15 @@ class WatchMessagesTest {
     }
 
     @Test
+    fun roundTrip_sessionIdWithReservedCharacters() {
+        // A literal "%3B" catches an unescape that decodes %25 before %3B.
+        val sid = "a;b=c%3B%d"
+        for (m in listOf(WatchMessage.Stop(sid), WatchMessage.Sample(sid, 72))) {
+            assertEquals(m, decodeWatchMessage(m.path(), m.encode()))
+        }
+    }
+
+    @Test
     fun decode_unknownPath_null() {
         assertNull(decodeWatchMessage("/pm/nope", WatchMessage.Start("s1").encode()))
     }

@@ -4,6 +4,7 @@ import com.austinlinux.pulsemetronome.wearlink.CantStartReason
 import com.austinlinux.pulsemetronome.wearlink.WatchMessage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -84,9 +85,9 @@ class WatchLinkTest {
         assertEquals("n1" to WatchMessage.Stop("sid"), stopsOf(t).last())
     }
 
-    @Test fun ackTimeout_thenLateAck_sendsStop() = runTest {
+    @Test fun ackTimeout_thenLateAck_sendsStop_atMostOncePer5s() = runTest {
         val t = fake()
-        val l = link(t).also { it.startResponder(backgroundScope) }
+        val l = WatchLink(t, newSessionId = { "sid" }, clockMs = { currentTime }).also { it.startResponder(backgroundScope) }
         val r = async { l.requestStart() }
         advanceTimeBy(10_001)
         r.await()
@@ -95,10 +96,31 @@ class WatchLinkTest {
         t.deliver("n1", WatchMessage.Ack("sid", true, null))
         runCurrent()
         assertEquals(before + 1, stopsOf(t).size)
-        // Rate limited: an immediate Sample from the same stale session gets no second Stop.
         t.deliver("n1", WatchMessage.Sample("sid", 70))
         runCurrent()
         assertEquals(before + 1, stopsOf(t).size)
+        advanceTimeBy(4_999)
+        t.deliver("n1", WatchMessage.Sample("sid", 70))
+        runCurrent()
+        assertEquals(before + 1, stopsOf(t).size)
+        advanceTimeBy(1)
+        t.deliver("n1", WatchMessage.Sample("sid", 70))
+        runCurrent()
+        assertEquals(before + 2, stopsOf(t).size)
+        assertEquals("n1" to WatchMessage.Stop("sid"), stopsOf(t).last())
+    }
+
+    @Test fun stop_startedSession_sendsOnlyToItsNode() = runTest {
+        val t = fake()
+        val l = link(t)
+        val r = async { l.requestStart() }
+        runCurrent()
+        t.deliver("n1", WatchMessage.Ack("sid", true, null))
+        assertEquals(StartResult.Started(node, "sid"), r.await())
+        // With no app nodes listed, only the remembered node can be the target.
+        t.withApp = emptyList()
+        l.stop("sid")
+        assertEquals(listOf("n1" to WatchMessage.Stop("sid")), stopsOf(t))
     }
 
     @Test fun responder_ignoresInFlightAndStartedSessions() = runTest {

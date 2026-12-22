@@ -43,6 +43,11 @@ class HrServiceProtocolTest {
         assertEquals(HrRequest.Invalid, parse(post("""{"bpm":400}""")))
     }
 
+    @Test fun parse_bpmMaxBoundary_250Accepted_251Rejected() {
+        assertEquals(HrRequest.Bpm(250), parse(post("""{"bpm":250}""")))
+        assertEquals(HrRequest.Invalid, parse(post("""{"bpm":251}""")))
+    }
+
     @Test fun parse_oversizedBody_rejected() {
         val head = "POST / HTTP/1.1\r\nContent-Length: 5000\r\n\r\n"
         assertEquals(HrRequest.Invalid, readHrRequest(HeadOnlyStream(head)))
@@ -50,7 +55,9 @@ class HrServiceProtocolTest {
 
     @Test fun parse_noContentLength_readsToEof() {
         assertEquals(HrRequest.Bpm(64), parse(post("""{"bpm":64}""", null)))
-        assertEquals(HrRequest.Invalid, parse(post("x".repeat(MAX_BODY_BYTES + 1), null)))
+        // A valid prefix makes the result depend on the size cap, not on the body failing to parse.
+        val oversize = """{"bpm":64}""".padEnd(MAX_BODY_BYTES + 1, ' ')
+        assertEquals(HrRequest.Invalid, parse(post(oversize, null)))
     }
 
     @Test fun parse_bodyShorterThanContentLength_rejected() {
@@ -70,15 +77,32 @@ class HrServiceProtocolTest {
         assertEquals(HrRequest.Bpm(64), parse("post / HTTP/1.1\r\ncontent-length: 10\r\n\r\n{\"bpm\":64}"))
     }
 
+    /** Splits a response into its header lines and body bytes and checks Content-Length matches the body. */
+    private fun responseParts(req: HrRequest): Pair<List<String>, String> {
+        val text = String(httpResponseFor(req), Charsets.UTF_8)
+        val head = text.substringBefore("\r\n\r\n").split("\r\n")
+        val body = text.substringAfter("\r\n\r\n")
+        val length = head.single { it.startsWith("Content-Length:") }.substringAfter(':').trim().toInt()
+        assertEquals(body.toByteArray(Charsets.UTF_8).size, length)
+        return head to body
+    }
+
     @Test fun response_bpm_is200Json() {
-        val text = String(httpResponseFor(HrRequest.Bpm(64)))
-        assertTrue(text.startsWith("HTTP/1.1 200"))
-        assertTrue(text.contains("Content-Type: application/json"))
-        assertTrue(text.contains("Connection: close"))
-        assertTrue(text.endsWith("""{"bpm":64}"""))
+        val (head, body) = responseParts(HrRequest.Bpm(64))
+        assertEquals("HTTP/1.1 200 OK", head[0])
+        assertTrue(head.contains("Content-Type: application/json"))
+        assertTrue(head.contains("Connection: close"))
+        assertEquals("""{"bpm":64}""", body)
+    }
+
+    @Test fun response_ping_is200Ok() {
+        val (head, body) = responseParts(HrRequest.Ping)
+        assertEquals("HTTP/1.1 200 OK", head[0])
+        assertEquals("""{"status":"ok"}""", body)
     }
 
     @Test fun response_invalid_is400() {
-        assertTrue(String(httpResponseFor(HrRequest.Invalid)).startsWith("HTTP/1.1 400"))
+        val (head, _) = responseParts(HrRequest.Invalid)
+        assertEquals("HTTP/1.1 400 Bad Request", head[0])
     }
 }

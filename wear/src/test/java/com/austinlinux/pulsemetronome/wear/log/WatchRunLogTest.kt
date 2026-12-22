@@ -1,8 +1,8 @@
 package com.austinlinux.pulsemetronome.wear.log
 
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -60,14 +60,15 @@ class WatchRunLogTest {
     @Test fun pending_expiresLogsOlderThanSevenDays() {
         val dir = tmp.newFolder()
         val log = WatchRunLog(dir, clock = { 10L * 24 * 3600 * 1000 })
-        log.begin("old"); log.finish().setLastModified(1_000L)
+        log.begin("old"); val old = log.finish().also { it.setLastModified(1_000L) }
         log.begin("new"); val fresh = log.finish().also { it.setLastModified(9L * 24 * 3600 * 1000) }
         assertEquals(listOf(fresh), log.pending())
+        assertFalse(old.exists())
     }
 
-    @Test fun finish_withoutBegin_isHarmless() {
+    @Test fun finish_withoutBegin_throwsAndWritesNothing() {
         val log = log()
+        assertThrows(IllegalStateException::class.java) { log.finish() }
         assertTrue(log.pending().isEmpty())
-        assertFalse(File(tmp.root, "x").exists())
     }
 }

@@ -58,7 +58,7 @@ class WatchSessionMachineTest {
         assertEquals(74, (machine.ui.value as WatchUiState.Sensing).bpm)
     }
 
-    @Test fun sendFailed_linkLost_thenSuccessfulSend_restoresSensing() {
+    @Test fun sendFailed_linkLost_thenNextSample_restoresSensing() {
         machine.onStart("s1", true)
         machine.onSample(70)
         machine.onSendFailed()

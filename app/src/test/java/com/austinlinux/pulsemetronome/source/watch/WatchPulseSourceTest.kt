@@ -129,13 +129,14 @@ class WatchPulseSourceTest {
         assertFalse(r.source.connectionState.value)
     }
 
-    @Test fun endSession_sendsStop_andStopsHeartbeat() = runTest {
+    @Test fun endSession_sendsStop_andStopsHeartbeatAndWatchdog() = runTest {
         val r = rig()
         r.source.endSession()
         runCurrent()
         assertEquals(1, r.t.sentOf<WatchMessage.Stop>().size)
         advanceTimeBy(60_000)
         assertTrue(r.t.sentOf<WatchMessage.Heartbeat>().isEmpty())
+        assertFalse(r.readings.contains(PulseReading.Disconnected))
     }
 
     @Test fun heartbeatEvery20s_whileAttached() = runTest {
@@ -144,6 +145,7 @@ class WatchPulseSourceTest {
         assertEquals(0, r.t.sentOf<WatchMessage.Heartbeat>().size)
         advanceTimeBy(2)
         assertEquals(1, r.t.sentOf<WatchMessage.Heartbeat>().size)
+        assertEquals("n1" to WatchMessage.Heartbeat("sid"), r.t.sent.last())
         advanceTimeBy(40_000)
         assertEquals(3, r.t.sentOf<WatchMessage.Heartbeat>().size)
     }
