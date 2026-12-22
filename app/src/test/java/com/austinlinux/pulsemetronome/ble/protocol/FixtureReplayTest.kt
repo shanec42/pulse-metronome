@@ -16,13 +16,16 @@ class FixtureReplayTest {
     private fun replay(id: ProtocolId, dir: String, hexFile: String) {
         val decoder = ProtocolRegistry.byId(id).newDecoder()
         val lines = resource("/oximeter-fixtures/$dir/$hexFile").lines().filter { it.isNotBlank() }
-        val rendered = lines.flatMap { line ->
+        // One second per line, so ReadingThrottle (900 ms) passes every notification's reading.
+        val rendered = lines.flatMapIndexed { index, line ->
             val bytes = line.trim().split(Regex("\\s+")).map { it.toInt(16).toByte() }.toByteArray()
-            decoder.decode(bytes, 0L)
+            decoder.decode(bytes, index * 1000L)
         }.map(::render)
         assertEquals(resource("/oximeter-fixtures/$dir/expected.txt").trim(), rendered.joinToString("\n"))
     }
 
+    // Regression lock, not an oracle: expected.txt was generated from the decoder's own output.
+    // Only its first reading (79/99/5.311) is checked independently, in Fs20fParserTest.
     @Test fun `FS20F stream replays to the expected events`() = replay(ProtocolId.FS20F, "FS20F", "stream.hex")
     @Test fun `KS60FW frames replay to the expected events`() = replay(ProtocolId.KS60FW, "KS60FW", "frames.hex")
     // 60 notifications from the user's KS-60FW (2026-10-10), plus a no-finger frame and one

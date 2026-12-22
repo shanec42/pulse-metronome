@@ -25,4 +25,15 @@ class ProtocolRegistryTest {
     @Test fun `both existing protocols are tested and listen-only`() {
         listOf(ProtocolId.FS20F, ProtocolId.KS60FW).map { ProtocolRegistry.byId(it) }.forEach { assertTrue(it.tested); assertNull(it.writeCharacteristic); assertNull(it.keepAlive) }
     }
+    @Test fun `the registry advertises the FS20F, Berry, PLX, EMAY, Viatom and HRS services`() {
+        val expected = setOf(
+            ffe0,                                                        // FS20F
+            UUID.fromString("49535343-FE7D-4AE5-8FA9-9FAFD205E455"),    // Berry
+            uuid16(0x1822),                                              // PLX
+            uuid16(0xFF12),                                              // EMAY
+            UUID.fromString("14839ac4-7d7e-415c-9a42-167340cf2339"),    // Viatom
+            uuid16(0x180D),                                              // HRS
+        )
+        assertEquals(expected, ProtocolRegistry.advertisedServiceUuids())
+    }
 }

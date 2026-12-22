@@ -55,7 +55,7 @@ class MessageFramerTest {
     }
 
     @Test
-    fun `buffer with no valid start token anywhere is cleared entirely`() {
+    fun `a message after garbage with no start token is still extracted`() {
         val framer = MessageFramer()
         framer.append(byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05))
         assertTrue(framer.extractMessages().isEmpty())
@@ -65,11 +65,10 @@ class MessageFramerTest {
     }
 
     @Test
-    fun `byte stream split at arbitrary single-byte boundaries still reassembles all messages`() {
+    fun `byte stream fed and extracted one byte at a time still reassembles all messages`() {
         val framer = MessageFramer()
         val fullStream = wave1 + param1 + wave2
-        for (b in fullStream) framer.append(byteArrayOf(b))
-        val messages = framer.extractMessages()
+        val messages = fullStream.flatMap { b -> framer.append(byteArrayOf(b)); framer.extractMessages() }
         assertEquals(3, messages.size)
         assertArrayEquals(wave1, messages[0])
         assertArrayEquals(param1, messages[1])
@@ -79,7 +78,7 @@ class MessageFramerTest {
     @Test
     fun `token byte appearing inside wave payload data does not cause false resync`() {
         val waveWithEmbeddedFe = byteArrayOf(
-            0xFE.toByte(), 0x08, 0x56, 0xFE.toByte(), 0x00, 0x09, 0x13, 0xB4.toByte()
+            0xFE.toByte(), 0x08, 0x56, 0xFE.toByte(), 0x08, 0x09, 0x13, 0xB4.toByte()
         )
         val framer = MessageFramer()
         framer.append(waveWithEmbeddedFe + param1)

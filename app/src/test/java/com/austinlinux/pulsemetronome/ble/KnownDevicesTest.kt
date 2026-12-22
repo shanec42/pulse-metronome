@@ -29,9 +29,11 @@ class KnownDevicesTest {
         assertFalse(five.last() in six)
     }
 
-    @Test fun `encode and decode round trip, including a missing protocol`() {
+    @Test fun `encoding writes the stored format and decodes back, including a missing protocol`() {
         val list = listOf(edge, KnownDevice("AA:BB:CC:DD:EE:FF", null), ks)
-        assertEquals(list, decodeKnownDevices(encodeKnownDevices(list)))
+        val stored = "C1:2E:4A:22:12:3D|HRS;AA:BB:CC:DD:EE:FF|;00:02:54:0B:F7:6F|KS60FW"
+        assertEquals(stored, encodeKnownDevices(list))
+        assertEquals(list, decodeKnownDevices(stored))
     }
 
     @Test fun `decoding skips malformed entries and maps unknown protocols to null`() {

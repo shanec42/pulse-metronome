@@ -1,5 +1,11 @@
 SensorOff false
 Reading pulse=72 spo2=- pi=-
 SensorOff false
+Reading pulse=73 spo2=- pi=-
 SensorOff true
+Reading pulse=- spo2=- pi=-
 SensorOff false
+Reading pulse=74 spo2=- pi=-
+Reading pulse=- spo2=- pi=-
+SensorOff false
+Reading pulse=300 spo2=- pi=-

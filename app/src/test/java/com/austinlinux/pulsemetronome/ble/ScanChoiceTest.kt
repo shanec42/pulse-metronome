@@ -45,6 +45,10 @@ class ScanChoiceTest {
         assertNull(resolveMultipleFound(false, null, listOf("A", "B"), listOf("A", "B", "C")))
     @Test fun `the device connected this run wins over other known devices`() =
         assertEquals("A", resolveMultipleFound(false, "A", listOf("B", "A"), listOf("A", "B")))
+    @Test fun `a device connected this run that was not found falls back to the one known device found`() =
+        assertEquals("B", resolveMultipleFound(false, "Z", listOf("B"), listOf("A", "B")))
+    @Test fun `a known device listed twice still counts as one`() =
+        assertEquals("B", resolveMultipleFound(false, null, listOf("B", "B"), listOf("A", "B")))
     @Test fun `a user scan always shows the picker`() =
         assertNull(resolveMultipleFound(true, "A", listOf("A"), listOf("A", "B")))
 
@@ -111,6 +115,7 @@ class ScanChoiceTest {
         assertTrue(shouldAlertChoice(null, two))
         assertFalse(shouldAlertChoice(two, two))
         assertFalse(shouldAlertChoice(two, null))
+        assertFalse(shouldAlertChoice(null, null))   // the StateFlow's initial null on collect
     }
     @Test fun `an automatic window does not connect on its own while a choice is open`() {
         assertFalse(mayAutoConnect(askUser = false, choiceOpen = true))
