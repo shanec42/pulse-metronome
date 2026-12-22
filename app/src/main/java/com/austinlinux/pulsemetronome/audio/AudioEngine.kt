@@ -12,6 +12,7 @@ import com.austinlinux.pulsemetronome.debug.DebugCapture
 import java.util.concurrent.atomic.AtomicReference
 
 private const val SAMPLE_RATE_HZ = 44100
+private const val MIN_AUDIO_BPM = 30.0
 
 /**
  * AudioTrack-based metronome click scheduler. Not unit-testable (real AudioTrack/AudioManager
@@ -76,7 +77,9 @@ class AudioEngine(
     fun setBpm(bpm: Double) {
         // Spec: BPM is rounded to the nearest integer before use in audio scheduling, not
         // passed through as a raw fractional value.
-        currentBpm.set(Math.round(bpm).toDouble())
+        // The beat loop divides by this value, so a 0 (or NaN, which rounds to 0) would overflow
+        // the beat length; the setup screens never allow below 30.
+        currentBpm.set(Math.round(bpm).toDouble().coerceAtLeast(MIN_AUDIO_BPM))
     }
 
     fun start() {
@@ -138,8 +141,7 @@ class AudioEngine(
             // by exactly enough silence to fill out the beat interval, all via AudioTrack's
             // default BLOCKING write() - which paces this thread by how much audio has
             // actually been consumed, replacing the old polling-clock/sleep(1) scheduler
-            // entirely. BeatScheduler.kt's pure interval formula is no longer used here (its
-            // own unit test still passes and documents the interval math independently).
+            // entirely.
             while (running) {
                 val activeTrack = audioTrack ?: break
                 // BPM (and pause state) is read once per beat, at the top - a change here
