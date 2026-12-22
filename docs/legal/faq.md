@@ -14,11 +14,11 @@ The moving trace is an illustration that follows the metronome's beat. It is not
 
 ## How accurate is the pulse reading?
 
-The pulse comes from your pulse oximeter. Its accuracy depends on the device itself, finger placement, movement, cold hands and other factors. The app shows whatever the device sends over Bluetooth. For many reasons the app can't confirm that what it shows matches what the device measured. If the device sends incorrect or garbled data, the app has no way to detect or correct it, so there's no guarantee that any reading shown is accurate. For questions about the readings themselves, check with your device's manufacturer.
+The pulse comes from your pulse oximeter or watch. Its accuracy depends on the device itself, finger placement, movement, cold hands and other factors. The app shows whatever the device sends. For many reasons the app can't confirm that what it shows matches what the device measured. If the device sends incorrect or garbled data, the app has no way to detect or correct it, so there's no guarantee that any reading shown is accurate. For questions about the readings themselves, check with your device's manufacturer.
 
 ## What data does the app collect? Does anything leave my phone?
 
-Nothing leaves your phone. The app has no account and no ads, collects no analytics, and doesn't use the internet. Your session history (pulse and metronome readings, dates and settings) is stored only on your phone.
+Nothing leaves your phone. The app has no account and no ads, and collects no analytics. Its only network use is receiving heart rate from the Fitbit app on the same phone, and that never leaves the phone. Your session history (pulse and metronome readings, dates and settings) is stored only on your phone.
 
 ## Could my history end up anywhere else?
 
@@ -27,6 +27,10 @@ Android's own device backup may include the app's data in your Google backup. Th
 ## Which oximeters work?
 
 The Wellue KS-60FW and oximeters using the FS20F protocol are tested. The BerryMed BM1000 series, the EMAY SleepO2, the Wellue/Viatom O2Ring and Checkme O2, and oximeters that use the standard Bluetooth Pulse Oximeter Service are supported but haven't been tested. If you don't see your device listed here, it may still work using one of these protocols. Other devices may be added in the future as they become available.
+
+## Which watches work?
+
+Wear OS 3 or later watches with the Pulse Metronome watch app. Fitbit and Pixel watches that share heart rate over Bluetooth (the Google Fitbit Edge is tested; Google lists the Fitbit Charge 6, Fitbit Air and Pixel Watch 2 or later). Fitbit Sense, Versa and Ionic watches running the HR Service app, through the Fitbit app on your phone.
 
 ## How do I set up my Wear OS watch?
 
@@ -48,7 +52,7 @@ No. Simply relaxing and noticing where you can feel your pulse is sufficient.
 
 1) Sit or lie in a relaxed position that is quiet.
 
-2) Start your pulse-oximeter if available, and connect it to the app.
+2) Start your pulse oximeter or watch if available, and connect it to the app.
 
 3) Choose your target BPM, and duration.
 
@@ -66,7 +70,7 @@ This has to do with the "Max Offset BPM" in the settings. If the max offset is s
 
 ## Why does it need Bluetooth and notification permissions?
 
-Android requires these specific permissions before any app can use the matching features. Bluetooth permission lets the app find and connect to your oximeter. Notification permission lets it show the running session and the end-of-session alarm while the app is in the background.
+Android requires these specific permissions before any app can use the matching features. Bluetooth permission lets the app find and connect to your oximeter or watch. Notification permission lets it show the running session and the end-of-session alarm while the app is in the background.
 
 ## Is it free? Is it open source?
 
