@@ -45,10 +45,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.austinlinux.pulsemetronome.BuildConfig
 import com.austinlinux.pulsemetronome.engine.SessionState
+import com.austinlinux.pulsemetronome.source.PulseSourceKind
+import com.austinlinux.pulsemetronome.source.needsPhoneBluetooth
 import com.austinlinux.pulsemetronome.engine.syncWindowMin
 import com.austinlinux.pulsemetronome.service.SessionForegroundService
 import com.austinlinux.pulsemetronome.service.SessionStateBus
+import com.austinlinux.pulsemetronome.ui.setup.DevicePickerSheet
 import com.austinlinux.pulsemetronome.ui.theme.EcgMode
 import com.austinlinux.pulsemetronome.ui.theme.MetronomeEcg
 import com.austinlinux.pulsemetronome.ui.theme.MonoLabel
@@ -83,6 +87,7 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
     val battery by viewModel.batteryPercent.collectAsState()
     val scanSince by viewModel.scanInProgressSince.collectAsState()
     val connectingSince by viewModel.connectingSince.collectAsState()
+    val pendingChoice by viewModel.pendingChoice.collectAsState()
     val context = LocalContext.current
     val current = state
 
@@ -135,6 +140,14 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
             onStop = { confirmStop = false; dialogScope.launch { delay(STOP_DIALOG_FADE_MS); stopSession() } }
         )
     }
+    val choice = pendingChoice
+    if (choice != null && viewModel.sourceKind.needsPhoneBluetooth) {
+        DevicePickerSheet(
+            candidates = choice,
+            onPick = { viewModel.onDevicePicked(it) },
+            onDismiss = { viewModel.onDismissChoice() }
+        )
+    }
 
     val running = current.phase == SessionState.Phase.RUNNING
     val phaseLabel = when {
@@ -181,7 +194,11 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
             // Only reachable under StartMode.WHEN_PULSE_DETECTED (NOW resolves synchronously):
             // distinguishes BLE connecting from the 3-reading verification so the screen
             // never looks hung.
+            val watch = viewModel.sourceKind == PulseSourceKind.WATCH
+            // A watch is "connected" once it has sent anything and drops back after 15 s of silence, so a watch
+            // that acked but then went quiet shows the oximeter's "Connecting…" instead of waiting forever.
             val label = if (!connected) "Connecting…"
+            else if (watch && current.verificationStreakCount == 0) "Waiting for steady pulse"
             else if (current.verificationStreakCount > 0) "Verifying pulse (${current.verificationStreakCount}/3)"
             else "Waiting for pulse…"
             Column(
@@ -208,7 +225,14 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
                     color = PmColors.Muted, fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.width(260.dp)
                 )
-                if (!connected) {
+                if (!viewModel.sourceKind.needsPhoneBluetooth) {
+                    val sourceName by viewModel.deviceName.collectAsState()
+                    val fallbackName = if (viewModel.sourceKind == PulseSourceKind.FITBIT) "Fitbit" else "watch"
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(PmColors.Green))
+                        MonoLabel("Pulse from ${sourceName ?: fallbackName}", tracking = 0.08f)
+                    }
+                } else if (!connected) {
                     ScanFillPill(scanningSince = scanSince, connectingSince = connectingSince, onClick = viewModel::onScanNow, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -293,7 +317,7 @@ fun LiveSessionScreen(viewModel: LiveSessionViewModel, onSessionEnded: () -> Uni
                     if (current.targetReached && !current.monitor) StatusChip("Target reached", PmColors.Brass, PmColors.Background)
                     Box(Modifier.weight(1f))
                     val headMs = SessionStateBus.audioPlaybackHeadPositionMs?.invoke()
-                    if (headMs != null) {
+                    if (BuildConfig.DEBUG_TOOLS && headMs != null) {
                         Text("beat head ${formatElapsed(headMs)}", color = PmColors.Dim, style = TextStyle(fontFamily = PmFonts.Mono, fontSize = 11.sp))
                     }
                 }

@@ -206,9 +206,9 @@ class SessionEngineTest {
         assertEquals(70.0, states.last().metronomeBpm!!, 0.0001)
 
         clock.advanceMs(1000L)
-        engine.onPulseReading(rawPulse = 72, atMs = clock.nowMs())
+        engine.onPulseReading(rawPulse = 80, atMs = clock.nowMs())
 
-        assertEquals(72.0, states.last().metronomeBpm!!, 0.0001)
+        assertEquals(70.0 + MAX_BPM_CHANGE_PER_UPDATE, states.last().metronomeBpm!!, 0.0001)
     }
 
     @Test
@@ -224,6 +224,7 @@ class SessionEngineTest {
         while (t < 61_000L) {
             clock.advanceMs(250L)
             t += 250L
+            if (t == 30_000L) engine.onPulseReading(rawPulse = 72, atMs = clock.nowMs())  // a later candidate anchor
             engine.onTick()
         }
 
@@ -247,6 +248,23 @@ class SessionEngineTest {
 
         assertTrue(states.last().signalLost)
         assertEquals(heldBpm, states.last().metronomeBpm!!, 0.0001)
+    }
+
+    @Test
+    fun `a 6 s gap in RUNNING is not signal loss with 10 s staleness but is with the default`() {
+        for ((staleness, expectLost) in listOf(10_000L to false, STALENESS_TIMEOUT_MS to true)) {
+            val clock = FakeMonotonicClock()
+            val engine = SessionEngine(defaultConfig(), clock, staleness)
+            val states = mutableListOf<SessionState>()
+            engine.addListener { if (it is SessionEvent.StateUpdated) states.add(it.state) }
+
+            engine.start(StartMode.WHEN_PULSE_DETECTED)
+            feedThreeReadings(engine, clock, 90)
+            clock.advanceMs(6_000L)
+            engine.onTick()
+
+            assertEquals(expectLost, states.last().signalLost)
+        }
     }
 
     @Test
@@ -388,6 +406,7 @@ class SessionEngineTest {
 
         engine.start(StartMode.WHEN_PULSE_DETECTED)
         feedThreeReadings(engine, clock, 90)
+        val runningAt = clock.nowMs()
         var t = 0L
         while (t < 41_000L) {
             clock.advanceMs(1000L)
@@ -395,7 +414,7 @@ class SessionEngineTest {
             engine.onPulseReading(rawPulse = 90, atMs = clock.nowMs())
             engine.onTick()
         }
-        assertEquals(2, samples.size)
+        assertEquals(listOf(runningAt + 20_000L, runningAt + 40_000L), samples.map { it.timestampMs })
     }
 
     @Test
@@ -669,6 +688,15 @@ class SessionEngineTest {
         engine.start(StartMode.NO_PULSE, initialPulse = 82)
         clock.advanceMs(250L); engine.onTick()
         assertEquals(70.0, states.last().startingBpm!!, 0.0)
+
+        val waitClock = FakeMonotonicClock()
+        val waiting = SessionEngine(defaultConfig(), waitClock)
+        val waitStates = mutableListOf<SessionState>()
+        waiting.addListener { if (it is SessionEvent.StateUpdated) waitStates.add(it.state) }
+        waiting.start(StartMode.WHEN_PULSE_DETECTED, initialPulse = 82)
+        waitClock.advanceMs(250L); waiting.onTick()
+        assertEquals(SessionState.Phase.AWAITING_START, waitStates.last().phase)
+        assertNull(waitStates.last().startingBpm)
     }
 
     private fun monitorConfig() = defaultConfig().copy(monitor = true)  // target 60, 60-min session
@@ -797,7 +825,9 @@ class SessionEngineTest {
         val before = states.last().focusPercent
         assertEquals(100, before)
         engine.onDisconnected()
-        repeat(5) { clock.advanceMs(1000L); engine.onPulseReading(60, clock.nowMs()) }   // arrive while lost: ignored
+        // 100 is out of focus (a below-plan value would count as in focus and hide a missing guard);
+        // without the guard the filter re-baselines to it on the 3rd reading.
+        repeat(5) { clock.advanceMs(1000L); engine.onPulseReading(100, clock.nowMs()) }   // arrive while lost: ignored
         assertEquals(before, states.last().focusPercent)
     }
     @Test fun `monitor and no-pulse sessions have no focus, even with readings`() {

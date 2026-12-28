@@ -15,7 +15,8 @@ const val DB_BASELINE_VERSION = 1
 /**
  * Every upgrade step from DB_BASELINE_VERSION to AppDatabase.VERSION. Bumping the version
  * requires: a Migration here, the new exported schema committed, and MigrationTest covering
- * it (MigrationGuardTest fails otherwise). There is deliberately no destructive fallback:
+ * it. MigrationGuardTest checks only the first: a Migration in ALL_MIGRATIONS for each step.
+ * There is deliberately no destructive fallback:
  * DatabaseOpener moves an un-upgradable database into a backup instead of wiping it.
  */
 val ALL_MIGRATIONS: Array<Migration> = arrayOf()

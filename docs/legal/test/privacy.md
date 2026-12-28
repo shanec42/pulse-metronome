@@ -4,7 +4,7 @@
 
 This policy covers the **test builds** of Pulse Metronome, which are given only to invited testers: "Pulse Metronome (watch test)" (`com.austinlinux.pulsemetronome.watchtest`), including its Wear OS watch app, and "Pulse Metronome (dev)". The public app has its own policy: [Pulse Metronome privacy policy](../privacy.md).
 
-Test builds work like the public app, with two differences: they can use a **Wear OS watch** as the pulse source, and they keep a **debug capture** that you can choose to **upload** to the developer. In short: **nothing leaves your phone unless you tap Upload.**
+Test builds work like the public app, with one difference: they keep a **debug capture** that you can choose to **upload** to the developer. In short: **nothing leaves your phone unless you choose to upload the debug capture.**
 
 ## Information the app handles
 
@@ -42,7 +42,7 @@ Android's own device backup may include the app's stored data in your Google acc
 
 - **Bluetooth (nearby devices):** to find and connect to your pulse oximeter.
 - **Notifications:** to show the running session and the end-of-session alarm.
-- **Internet:** only to upload a debug capture when you tap Upload.
+- **Internet:** to upload a debug capture when you tap Upload, and to receive heart rate from the Fitbit app on the same phone (a connection inside the phone, address 127.0.0.1).
 - **Heart rate / body sensors (watch):** to read your heart rate during a session.
 
 Android requires these permissions before any app can use these features. They are not used for anything else.

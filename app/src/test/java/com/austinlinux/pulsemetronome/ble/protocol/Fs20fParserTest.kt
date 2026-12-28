@@ -85,7 +85,7 @@ class Fs20fParserTest {
 
     @Test
     fun `wave message parses sensor off bit false when bit 1 of byte 4 clear`() {
-        val raw = hexToBytes("FE 08 56 3A 00 09 13 B4")
+        val raw = hexToBytes("FE 08 56 3A FD 09 13 B4")   // every bit of byte 4 but bit 1 set
         val wave = parser.parseWave(raw)
         assertEquals(false, wave.sensorOff)
     }

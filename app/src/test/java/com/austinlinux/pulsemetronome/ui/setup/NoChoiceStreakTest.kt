@@ -26,6 +26,12 @@ class NoChoiceStreakTest {
         assertTrue(s.record(noChoice = true, nowMs = 70_000))   // 60.0 s and 70.0 s are within 60 s
     }
 
+    @Test fun `scans exactly 60 seconds apart still fire`() {
+        val s = NoChoiceStreak()
+        s.record(noChoice = true, nowMs = 0)
+        assertTrue(s.record(noChoice = true, nowMs = 60_000))
+    }
+
     @Test fun `after firing it needs two fresh results`() {
         val s = NoChoiceStreak()
         s.record(noChoice = true, nowMs = 0); assertTrue(s.record(noChoice = true, nowMs = 5_000))

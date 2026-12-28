@@ -1,1 +1,3 @@
 Reading pulse=72 spo2=97 pi=-
+Reading pulse=- spo2=- pi=-
+Reading pulse=- spo2=97 pi=-

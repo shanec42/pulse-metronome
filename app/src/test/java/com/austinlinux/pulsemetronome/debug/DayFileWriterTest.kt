@@ -1,15 +1,17 @@
 package com.austinlinux.pulsemetronome.debug
 
 import java.io.File
-import java.nio.file.Files
 import java.util.TimeZone
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class DayFileWriterTest {
+    @get:Rule val tmp = TemporaryFolder()
     private val utc = TimeZone.getTimeZone("UTC")
     private val t0 = 1_791_590_400_000L // 2026-10-10 00:00:00 UTC
-    private fun dir() = Files.createTempDirectory("cap").toFile()
+    private fun dir() = tmp.newFolder()
 
     @Test fun `lines go to the day file and roll over at midnight`() {
         val d = dir(); var now = t0 + 86_399_000L  // 23:59:59
@@ -49,6 +51,7 @@ class DayFileWriterTest {
 }
 
 class DayFileWriterFix1Test {
+    @get:Rule val tmp = TemporaryFolder()
     private val utc = TimeZone.getTimeZone("UTC")
     private val t0 = 1_791_590_400_000L
 
@@ -58,7 +61,7 @@ class DayFileWriterFix1Test {
     }
 
     @Test fun `reopening a capped day adds no second paused line`() {
-        val d = Files.createTempDirectory("cap").toFile()
+        val d = tmp.newFolder()
         val w1 = DayFileWriter(d, { t0 }, utc, maxDayBytes = 10)
         w1.write("123456789"); w1.write("more"); w1.close()
         val w2 = DayFileWriter(d, { t0 }, utc, maxDayBytes = 10_000)
@@ -69,7 +72,7 @@ class DayFileWriterFix1Test {
     }
 
     @Test fun `a failed open does not throw and a later write succeeds`() {
-        val base = Files.createTempDirectory("cap").toFile()
+        val base = tmp.newFolder()
         val d = File(base, "dir"); d.writeText("i am a file")
         val w = DayFileWriter(d, { t0 }, utc, maxDayBytes = 1_000_000)
         w.write("lost")
@@ -79,7 +82,7 @@ class DayFileWriterFix1Test {
     }
 
     @Test fun `old days are trimmed mid-day once the total passes the cap`() {
-        val d = Files.createTempDirectory("cap").toFile(); File(d, "capture-2026-10-09.log").writeText("x".repeat(600) + "\n")
+        val d = tmp.newFolder(); File(d, "capture-2026-10-09.log").writeText("x".repeat(600) + "\n")
         val w = DayFileWriter(d, { t0 }, utc, maxDayBytes = 10_000_000, maxTotalBytes = 1_000_500)
         assertTrue(File(d, "capture-2026-10-09.log").exists())  // under the cap when the day opened
         val line = "y".repeat(999)

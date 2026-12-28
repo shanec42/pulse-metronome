@@ -1,5 +1,6 @@
 package com.austinlinux.pulsemetronome.ble.protocol
 
+import java.util.UUID
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,7 +58,7 @@ class ViatomProtocolTest {
     @Test fun `a response split across notifications is reassembled`() {
         val d = ViatomProtocol.newDecoder(); val r = response(0x00, live)
         assertTrue(d.decode(r.copyOfRange(0, 9), 0L).isEmpty())
-        assertEquals(2, d.decode(r.copyOfRange(9, r.size), 0L).size)
+        assertEquals(listOf(OximeterEvent.Battery(20), OximeterEvent.Reading(72, 96, null, 0L)), d.decode(r.copyOfRange(9, r.size), 0L))
     }
     @Test fun `a crc failure and other commands give no events`() {
         val bad = response(0x00, live).also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
@@ -80,8 +81,11 @@ class ViatomProtocolTest {
     }
     @Test fun `registry finds viatom by name, service and gatt, and keeps ks60fw and fs20f`() {
         listOf("O2Ring 1234", "O2 0106", "Checkme O2 55", "PO3 7788").forEach { assertEquals(it, ProtocolId.VIATOM, ProtocolRegistry.forAdvertisement(it, emptySet())?.id) }
-        assertEquals(ProtocolId.VIATOM, ProtocolRegistry.forGatt(setOf(ViatomProtocol.notifyCharacteristic, ViatomProtocol.writeCharacteristic))?.id)
-        assertEquals(ProtocolId.VIATOM, ProtocolRegistry.forAdvertisement(null, setOf(ViatomProtocol.SERVICE))?.id)
+        val notify = UUID.fromString("0734594a-a8e7-4b1a-a6b1-cd5243059a57"); val write = UUID.fromString("8b00ace7-eb0b-49b0-bbe9-9aee0a26e1a3")
+        assertEquals(notify, ViatomProtocol.notifyCharacteristic)
+        assertEquals(write, ViatomProtocol.writeCharacteristic)
+        assertEquals(ProtocolId.VIATOM, ProtocolRegistry.forGatt(setOf(notify, write))?.id)
+        assertEquals(ProtocolId.VIATOM, ProtocolRegistry.forAdvertisement(null, setOf(UUID.fromString("14839ac4-7d7e-415c-9a42-167340cf2339")))?.id)
         assertEquals(ProtocolId.KS60FW, ProtocolRegistry.forAdvertisement("KS-60FW 3C1A", emptySet())?.id)
         assertNull(ProtocolRegistry.forAdvertisement("POLAR H10", emptySet()))
         assertFalse(ViatomProtocol.tested)

@@ -25,9 +25,11 @@ class HistoryControlTest {
     }
 
     @Test fun `launch clean-up deletes exactly the pending ids then clears`() = runBlocking {
-        val deleted = mutableListOf<Long>(); var cleared = false
-        cleanUpPendingDeletes(setOf(3L, 5L), { deleted += it }, { cleared = true })
-        assertEquals(setOf(3L, 5L), deleted.toSet()); assertTrue(cleared)
+        val events = mutableListOf<String>()
+        cleanUpPendingDeletes(setOf(3L, 5L), { events += "delete $it" }, { events += "clear" })
+        assertEquals(setOf("delete 3", "delete 5"), events.dropLast(1).toSet())
+        assertEquals(3, events.size)
+        assertEquals("clear", events.last())
     }
 
     @Test fun `pending id set add and remove are idempotent string-set operations`() {

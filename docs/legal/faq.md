@@ -6,7 +6,7 @@ A pacing aid for meditation and relaxation. It plays a gentle metronome that sta
 
 ## Is this a medical device?
 
-No. Pulse Metronome is not a medical device. It does not diagnose, treat, prevent or monitor any medical condition, and it must not be used to make medical decisions. If you have a heart condition or any health concern, talk to your doctor before using it.
+No. Pulse Metronome is not a medical device. It does not diagnose, treat, prevent or monitor any medical condition, and it must not be used to make medical decisions. This software does not have the ability to directly affect your heart rate or rhythm. If you have a heart condition or any health concern, talk to your doctor before using it.
 
 ## What does the heart trace on screen mean?
 
@@ -14,19 +14,31 @@ The moving trace is an illustration that follows the metronome's beat. It is not
 
 ## How accurate is the pulse reading?
 
-The pulse comes from your pulse oximeter. Its accuracy depends on the device itself, finger placement, movement, cold hands and other factors. The app shows whatever the device sends over Bluetooth. For many reasons the app can't confirm that what it shows matches what the device measured. If the device sends incorrect or garbled data, the app has no way to detect or correct it, so there's no guarantee that any reading shown is accurate. For questions about the readings themselves, check with your device's manufacturer.
+The pulse comes from your pulse oximeter or watch. Its accuracy depends on the device itself, finger placement, movement, cold hands and other factors. The app shows whatever the device sends. For many reasons the app can't confirm that what it shows matches what the device measured. If the device sends incorrect or garbled data, the app has no way to detect or correct it, so there's no guarantee that any reading shown is accurate. For questions about the readings themselves, check with your device's manufacturer.
 
 ## What data does the app collect? Does anything leave my phone?
 
-Nothing leaves your phone. The app has no account and no ads, collects no analytics, and doesn't use the internet. Your session history (pulse and metronome readings, dates and settings) is stored only on your phone.
+Nothing leaves your phone. The app has no account and no ads, and collects no analytics. Its only network use is receiving heart rate from the Fitbit app on the same phone, and that never leaves the phone. Your session history (pulse and metronome readings, dates and settings) is stored only on your phone.
 
 ## Could my history end up anywhere else?
 
 Android's own device backup may include the app's data in your Google backup. That's controlled by Android, not by this app. For details about how device backups are stored and used, check with Google, your phone's manufacturer or your carrier. Uninstalling the app deletes its data from the phone.
 
+## How does this work?
+
+The app has no direct way of affecting your heart rate or rhythm. Instead, the tic of the metronome starts at about the same rate as your pulse, then gradually slows down. As you relax and follow the tic of the metronome, your pulse may settle along with it. This works best when you can associate the tic of the metronome with your pulse and concentrate on the connection between the two.
+
 ## Which oximeters work?
 
 The Wellue KS-60FW and oximeters using the FS20F protocol are tested. The BerryMed BM1000 series, the EMAY SleepO2, the Wellue/Viatom O2Ring and Checkme O2, and oximeters that use the standard Bluetooth Pulse Oximeter Service are supported but haven't been tested. If you don't see your device listed here, it may still work using one of these protocols. Other devices may be added in the future as they become available.
+
+## Which watches work?
+
+Wear OS 3 or later watches with the Pulse Metronome watch app. Fitbit and Pixel watches that share heart rate over Bluetooth (the Google Fitbit Edge is tested; Google lists the Fitbit Charge 6, Fitbit Air and Pixel Watch 2 or later). Fitbit Sense, Versa and Ionic watches running the HR Service app, through the Fitbit app on your phone.
+
+## How do I set up my Wear OS watch?
+
+Install Pulse Metronome on the watch from the Play Store. Then open it on the watch once and allow heart rate (and notifications) when it asks. Until you do, the phone can't start the watch and shows "Open Pulse Metronome on your watch once to allow heart rate." After that, choose Watch as the pulse source on the phone and press START; the watch starts on its own.
 
 ## I don't have a pulse oximeter, or my pulse oximeter doesn't have bluetooth
 
@@ -44,7 +56,7 @@ No. Simply relaxing and noticing where you can feel your pulse is sufficient.
 
 1) Sit or lie in a relaxed position that is quiet.
 
-2) Start your pulse-oximeter if available, and connect it to the app.
+2) Start your pulse oximeter or watch if available, and connect it to the app.
 
 3) Choose your target BPM, and duration.
 
@@ -62,7 +74,7 @@ This has to do with the "Max Offset BPM" in the settings. If the max offset is s
 
 ## Why does it need Bluetooth and notification permissions?
 
-Android requires these specific permissions before any app can use the matching features. Bluetooth permission lets the app find and connect to your oximeter. Notification permission lets it show the running session and the end-of-session alarm while the app is in the background.
+Android requires these specific permissions before any app can use the matching features. Bluetooth permission lets the app find and connect to your oximeter or watch. Notification permission lets it show the running session and the end-of-session alarm while the app is in the background.
 
 ## Is it free? Is it open source?
 

@@ -1,5 +1,6 @@
 package com.austinlinux.pulsemetronome.ble.protocol
 
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,6 +22,9 @@ class BerryProtocolTest {
         val p = intArrayOf(0x81, 0x00, 0x50, 0x7F, 0x7F)
         val events = BerryProtocol.newDecoder().decode(bytes(*p, *p, *p), 0L)
         assertEquals(listOf(OximeterEvent.SensorOff(true), OximeterEvent.Reading(null, null, null, 0L)), events)
+        // Finger present (d1 bit 4 clear) but d1 bit 6 + d2 0x7F = pulse 255, the invalid sentinel.
+        val r = BerryProtocol.newDecoder().decode(bytes(0x81, 0x32, 0x40, 0x7F, 0x61), 0L).filterIsInstance<OximeterEvent.Reading>().single()
+        assertEquals(OximeterEvent.Reading(null, 97, null, 0L), r)
     }
     @Test fun `the pulse high bit comes from d1`() {
         // d1 = 0x40 sets bit 7 of the pulse: 0x05 | 0x80 = 133
@@ -41,8 +45,8 @@ class BerryProtocolTest {
     }
     @Test fun `registry finds berry by name, by service and by gatt, and keeps ks60fw and fs20f`() {
         assertEquals(ProtocolId.BERRY, ProtocolRegistry.forAdvertisement("BerryMed\u0000\u0000", emptySet())?.id)
-        assertEquals(ProtocolId.BERRY, ProtocolRegistry.forAdvertisement(null, setOf(BerryProtocol.SERVICE))?.id)
-        assertEquals(ProtocolId.BERRY, ProtocolRegistry.forGatt(setOf(BerryProtocol.notifyCharacteristic))?.id)
+        assertEquals(ProtocolId.BERRY, ProtocolRegistry.forAdvertisement(null, setOf(UUID.fromString("49535343-FE7D-4AE5-8FA9-9FAFD205E455")))?.id)
+        assertEquals(ProtocolId.BERRY, ProtocolRegistry.forGatt(setOf(UUID.fromString("49535343-1E4D-4BD9-BA61-23C647249616")))?.id)
         assertEquals(ProtocolId.KS60FW, ProtocolRegistry.forAdvertisement("KS-60FW 3C1A", emptySet())?.id)
         assertEquals(ProtocolId.FS20F, ProtocolRegistry.forGatt(setOf(uuid16(0xFFE4)))?.id)
         assertFalse(BerryProtocol.tested)
@@ -62,5 +66,11 @@ class BerryProtocolTest {
         val flap = d.decode(bytes(*off, *on, *off, *on, *off, *on), 1000L)   // never 3 in a row
         assertTrue(flap.none { it is OximeterEvent.SensorOff })
         assertEquals(listOf(OximeterEvent.SensorOff(true)), d.decode(bytes(*off, *off, *off), 2000L).filterIsInstance<OximeterEvent.SensorOff>())
+    }
+    @Test fun `two agreeing packets are not enough, the third reports the finger state`() {
+        val on = intArrayOf(0x81, 0x32, 0x04, 0x48, 0x61)
+        val d = BerryProtocol.newDecoder()
+        assertTrue(d.decode(bytes(*on, *on), 0L).none { it is OximeterEvent.SensorOff })
+        assertEquals(listOf(OximeterEvent.SensorOff(false)), d.decode(bytes(*on), 1000L).filterIsInstance<OximeterEvent.SensorOff>())
     }
 }

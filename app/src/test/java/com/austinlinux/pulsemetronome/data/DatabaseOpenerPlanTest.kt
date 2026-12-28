@@ -30,4 +30,10 @@ class DatabaseOpenerPlanTest {
         val pruned = backupsToPrune(names, "failed-", protect = "failed-20250101-120000-v3.db")
         assertEquals(listOf("failed-20261002-120000-v3.db"), pruned)
     }
+    // moveAside leaves -wal/-shm siblings beside each .db; they sort above it, so counting them
+    // toward keep would prune the only real backup.
+    @Test fun `prune ignores wal and shm side files and does not count them toward keep`() {
+        val names = listOf("failed-20261001-120000-v3.db", "failed-20261001-120000-v3.db-wal", "failed-20261001-120000-v3.db-shm")
+        assertEquals(emptyList<String>(), backupsToPrune(names, "failed-"))
+    }
 }

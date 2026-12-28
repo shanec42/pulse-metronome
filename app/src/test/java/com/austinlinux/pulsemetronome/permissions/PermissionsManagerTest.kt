@@ -31,11 +31,13 @@ class PermissionsManagerTest {
 
     @Test
     fun `runtime permissions on api 31-32 are BLE permissions only - no POST_NOTIFICATIONS yet`() {
-        val perms = PermissionsManager.requiredRuntimePermissions(sdkInt = 31)
-        assertEquals(
-            setOf("android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"),
-            perms.toSet()
-        )
+        for (sdk in listOf(31, 32)) {
+            assertEquals(
+                "sdk $sdk",
+                setOf("android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"),
+                PermissionsManager.requiredRuntimePermissions(sdkInt = sdk).toSet()
+            )
+        }
     }
 
     @Test

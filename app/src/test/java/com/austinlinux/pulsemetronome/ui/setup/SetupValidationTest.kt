@@ -2,6 +2,9 @@ package com.austinlinux.pulsemetronome.ui.setup
 
 import com.austinlinux.pulsemetronome.engine.DescentPattern
 import com.austinlinux.pulsemetronome.engine.StartMode
+import com.austinlinux.pulsemetronome.source.PulseSourceKind.FITBIT
+import com.austinlinux.pulsemetronome.source.PulseSourceKind.OXIMETER
+import com.austinlinux.pulsemetronome.source.PulseSourceKind.WATCH
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +28,12 @@ class SetupValidationTest {
     }
 
     @Test
+    fun `target bpm of exactly 30 or 200 passes`() {
+        assertTrue(validateSetup(targetBpm = 30, totalDurationMin = 30, rampDurationMin = 20).isValid)
+        assertTrue(validateSetup(targetBpm = 200, totalDurationMin = 30, rampDurationMin = 20).isValid)
+    }
+
+    @Test
     fun `ramp duration exceeding total duration fails`() {
         val result = validateSetup(targetBpm = 60, totalDurationMin = 20, rampDurationMin = 30)
         assertFalse(result.isValid)
@@ -38,22 +47,22 @@ class SetupValidationTest {
 
     @Test
     fun `zero or negative durations fail`() {
-        assertFalse(validateSetup(targetBpm = 60, totalDurationMin = 0, rampDurationMin = 0).isValid)
+        // Asserted by message: a zero total with a positive ramp also trips the ramp-exceeds-total check.
+        assertTrue("Total duration must be > 0" in validateSetup(60, totalDurationMin = 0, rampDurationMin = 20).errors)
+        assertEquals(listOf("Ramp duration must be > 0"), validateSetup(60, totalDurationMin = 30, rampDurationMin = 0).errors)
+        assertTrue("Total duration must be > 0" in validateSetup(60, totalDurationMin = -5, rampDurationMin = 20).errors)
+        assertEquals(listOf("Ramp duration must be > 0"), validateSetup(60, totalDurationMin = 30, rampDurationMin = -5).errors)
     }
 
     @Test
-    fun `start now pacing disabled when fallback bpm is at or below target - rate would be zero`() {
-        // Bug found in review: RampCalculator's rate = (starting_bpm - target_bpm) / ramp.
-        // Under StartMode.NOW, starting_bpm comes from the static fallback (clamped >= target
-        // in SessionEngine.resolveStartingBpmFallback, Task 9). If fallback <= target BEFORE
-        // that clamp, the clamp forces starting_bpm = target_bpm, so rate = 0 for the entire
-        // session - "Start Now" would silently do no pacing at all, just track live pulse.
+    fun `steady-BPM warning shows when fallback is at or below target`() {
+        // Warning only: Start stays enabled (see the steady-session case in the start-without-meter test).
         assertTrue(isStartNowPacingDisabled(staticFallbackStartingBpm = 70, targetBpm = 75))
         assertTrue(isStartNowPacingDisabled(staticFallbackStartingBpm = 70, targetBpm = 70))
     }
 
     @Test
-    fun `start now pacing not disabled when fallback bpm exceeds target`() {
+    fun `steady-BPM warning hidden when fallback exceeds target`() {
         assertFalse(isStartNowPacingDisabled(staticFallbackStartingBpm = 70, targetBpm = 60))
     }
 
@@ -166,5 +175,71 @@ class SetupValidationTest {
         assertEquals(RampBump(1, 30), rampBump(ramp = 3, total = 30, delta = -5))
         assertEquals(RampBump(20, null), rampBump(ramp = 15, total = null, delta = 5))
         assertEquals(RampBump(1, 30), rampBump(ramp = null, total = 30, delta = 0))
+    }
+
+    @Test
+    fun `watchSource alwaysWaitsForPulse`() {
+        assertEquals(StartMode.WHEN_PULSE_DETECTED, resolveStartMode(false, false, false, WATCH))
+    }
+
+    @Test
+    fun `watchSource monitorStillWaits`() {
+        assertEquals(StartMode.WHEN_PULSE_DETECTED, resolveStartMode(false, false, true, WATCH))
+    }
+
+    @Test
+    fun `watchSource display`() {
+        val d = setupDisplay(waitForPulse = false, meterConnected = false, source = WATCH)
+        assertEquals("Start when pulse is steady", d.startLabel)
+        assertFalse(d.showWaitForPulse)
+        assertFalse(d.showStartingBpm)
+        assertEquals("Start monitoring", setupDisplay(false, false, monitor = true, source = WATCH).startLabel)
+    }
+
+    @Test
+    fun `watchSource doesNotNeedBlePermission`() {
+        assertTrue(startEnabled(true, false, false, false, false, null, 60, source = WATCH))
+    }
+
+    @Test
+    fun `watchSource monitor startEnabledWithoutBle`() {
+        assertTrue(startEnabled(true, false, false, false, false, null, 60, monitor = true, totalDurationMin = 30, source = WATCH))
+        assertFalse(startEnabled(true, false, false, false, false, null, 60, monitor = true, totalDurationMin = 0, source = WATCH))
+    }
+
+    @Test
+    fun `oximeterDefaults unchanged`() {
+        assertEquals(StartMode.NO_PULSE, resolveStartMode(false, false))
+        assertEquals(SetupDisplay(true, "Start without meter"), setupDisplay(false, false))
+        assertFalse(startEnabled(true, true, false, false, false, null, 60))
+        assertFalse(startEnabled(true, false, false, false, false, null, 60, monitor = true, totalDurationMin = 30))
+    }
+
+    @Test
+    fun startEnabled_fitbit_noBlePermission_connected_allowsNow() {
+        assertTrue(startEnabled(
+            formValid = true, waitForPulse = false, meterConnected = true, bleGranted = false,
+            scanInProgress = false, startingBpm = 70, targetBpm = 60, source = FITBIT
+        ))
+    }
+
+    @Test
+    fun resolveStartMode_fitbit_matchesOximeter() {
+        // Equivalence only; the oximeter values themselves are pinned by `start mode resolves from wait-for-pulse and connection`.
+        for (wait in listOf(false, true)) for (connected in listOf(false, true)) {
+            assertEquals(
+                "wait=$wait connected=$connected",
+                resolveStartMode(wait, connected, source = OXIMETER),
+                resolveStartMode(wait, connected, source = FITBIT)
+            )
+        }
+    }
+
+    @Test
+    fun startMode_fitbitSelected_ignoresConnectedOximeter() {
+        val connected = selectedConnected(FITBIT, oximeterConnected = true, fitbitConnected = false)
+        assertFalse(connected)
+        assertEquals(StartMode.NO_PULSE, resolveStartMode(waitForPulse = false, meterConnected = connected, source = FITBIT))
+        assertTrue(selectedConnected(OXIMETER, oximeterConnected = true, fitbitConnected = false))
     }
 }

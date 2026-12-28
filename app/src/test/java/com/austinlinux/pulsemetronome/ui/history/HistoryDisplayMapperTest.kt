@@ -30,11 +30,12 @@ class HistoryDisplayMapperTest {
     )
 
     @Test
-    fun `incomplete session shows incomplete badge flag true`() {
+    fun `incomplete session with null pulse stats shows incomplete badge flag true`() {
         val entity = baseEntity(id = 1, endReason = EndReason.INCOMPLETE, endTimestamp = 5000L, endingBpm = null)
         val display = toDisplay(entity) { "Jan 1" }
         assertTrue(display.isIncomplete)
         assertEquals("90 → —", display.bpmRangeLabel)
+        assertNull(display.pulseRangeLabel)
     }
 
     @Test
@@ -123,6 +124,16 @@ class HistoryDisplayMapperTest {
     }
 
     @Test
+    fun `a sample exactly one minute before the anchor is inside the last-minute window`() {
+        // bpm window starts at 3540 s (session end); pulse window at 3520 s (last pulse at 3580 s).
+        val entity = baseEntity(id = 19, endReason = EndReason.DURATION_ELAPSED, endingBpm = 70)
+        val samples = listOf(sample(20, 80, 78), sample(3520, 62, 75), sample(3540, 70, 63), sample(3580, 66, 66))
+        val display = toDisplay(entity, samples) { "Jan 1" }
+        assertEquals("78 → 63", display.bpmRangeLabel)
+        assertEquals("80 → 62", display.pulseRangeLabel)
+    }
+
+    @Test
     fun `session shorter than a minute uses every sample for the end value`() {
         val entity = baseEntity(id = 12, endReason = EndReason.USER_STOPPED, endTimestamp = 45_000L, endingBpm = 71)
         val samples = listOf(sample(20, 74, 72), sample(40, 73, 71))
@@ -178,14 +189,6 @@ class HistoryDisplayMapperTest {
         val entity = baseEntity(id = 15, endReason = EndReason.DURATION_ELAPSED)
         val samples = listOf(sample(20, null, 70), sample(40, null, 69))
         assertNull(toDisplay(entity, samples) { "Jan 1" }.pulseRangeLabel)
-    }
-
-    @Test
-    fun `incomplete session with null pulse stats is still marked incomplete not case A`() {
-        val entity = baseEntity(id = 6, endReason = EndReason.INCOMPLETE, endingBpm = null, highestPulse = null, lowestPulse = null)
-        val display = toDisplay(entity) { "Jan 1" }
-        assertTrue(display.isIncomplete)
-        assertNull(display.pulseRangeLabel)
     }
 
     @Test

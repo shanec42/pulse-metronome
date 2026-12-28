@@ -27,6 +27,12 @@ class PlxProtocolTest {
             le16(0x0032)                                                   // pulse amplitude index
         assertEquals(listOf(OximeterEvent.SensorOff(true), OximeterEvent.Reading(72, 97, null, 0L)), PlxProtocol.newDecoder().decode(rec, 0L))
     }
+    @Test fun `status bit 11 alone also reports the sensor off`() {
+        val status = 1 shl 11
+        val rec = byteArrayOf(0x08) + le16(0x0061) + le16(0x0048) +      // flags: dev/sensor status only
+            byteArrayOf((status and 0xFF).toByte(), ((status shr 8) and 0xFF).toByte(), 0)
+        assertEquals(listOf(OximeterEvent.SensorOff(true), OximeterEvent.Reading(72, 97, null, 0L)), PlxProtocol.newDecoder().decode(rec, 0L))
+    }
     @Test fun `NaN values give no pulse`() {
         val rec = byteArrayOf(0x00) + le16(0x07FF) + le16(0x07FF)
         assertEquals(listOf(OximeterEvent.Reading(null, null, null, 0L)), PlxProtocol.newDecoder().decode(rec, 0L))
@@ -35,6 +41,7 @@ class PlxProtocolTest {
         assertEquals(ProtocolId.PLX, ProtocolRegistry.forAdvertisement(null, setOf(uuid16(0x1822)))?.id)
         assertEquals(ProtocolId.PLX, ProtocolRegistry.forGatt(setOf(uuid16(0x2A5F)))?.id)
         assertEquals(ProtocolId.KS60FW, ProtocolRegistry.forAdvertisement("KS-60FW 3C1A", emptySet())?.id)
+        assertEquals(ProtocolId.FS20F, ProtocolRegistry.forGatt(setOf(uuid16(0xFFE4)))?.id)
         assertFalse(PlxProtocol.tested)
     }
 }

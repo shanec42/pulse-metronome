@@ -12,10 +12,10 @@ class PulseReadingValidatorTest {
     }
 
     @Test
-    fun `second reading within 1 bpm of the first is accepted`() {
+    fun `second reading equal to the first is accepted`() {
         val validator = PulseReadingValidator()
         validator.accept(90)
-        assertTrue(validator.accept(91))
+        assertTrue(validator.accept(90))
     }
 
     @Test
@@ -23,6 +23,13 @@ class PulseReadingValidatorTest {
         val validator = PulseReadingValidator()
         validator.accept(90)
         assertTrue(validator.accept(91))
+    }
+
+    @Test
+    fun `second reading 2 bpm away is rejected - just past the 1 bpm tolerance`() {
+        val validator = PulseReadingValidator()
+        validator.accept(90)
+        assertFalse(validator.accept(92))
     }
 
     @Test

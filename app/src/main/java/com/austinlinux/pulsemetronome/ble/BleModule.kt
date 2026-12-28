@@ -1,6 +1,12 @@
 package com.austinlinux.pulsemetronome.ble
 
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
@@ -14,14 +20,15 @@ import android.bluetooth.le.ScanSettings
 import android.os.ParcelUuid
 import android.os.PowerManager
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.austinlinux.pulsemetronome.BuildConfig
 import com.austinlinux.pulsemetronome.ble.protocol.FrameDecoder
 import com.austinlinux.pulsemetronome.ble.protocol.GattOp
 import com.austinlinux.pulsemetronome.ble.protocol.GattOpQueue
+import com.austinlinux.pulsemetronome.ble.protocol.HrsProtocol
 import com.austinlinux.pulsemetronome.ble.protocol.OximeterEvent
 import com.austinlinux.pulsemetronome.ble.protocol.OximeterProtocol
 import com.austinlinux.pulsemetronome.ble.protocol.ProtocolId
@@ -29,6 +36,7 @@ import com.austinlinux.pulsemetronome.ble.protocol.ProtocolRegistry
 import com.austinlinux.pulsemetronome.ble.protocol.PulseReading
 import com.austinlinux.pulsemetronome.ble.protocol.startupOps
 import com.austinlinux.pulsemetronome.ble.protocol.toPulseReading
+import com.austinlinux.pulsemetronome.source.PulseSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,10 +69,17 @@ private const val OP_TIMEOUT_MS = 3_000L
 // A refused writeDescriptor/writeCharacteristic (stack busy) is retried once after this delay.
 private const val OP_RETRY_DELAY_MS = 50L
 private const val MAX_DISCOVERY_FAILURES = 3
+// Debug advert logging: names of watches that share heart rate (Fitbit Edge/Air/Charge, Pixel Watch).
+private val WATCH_NAME_HINTS = listOf("Fitbit", "Charge", "Edge", "Air", "Pixel Watch")
 private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
 
 /** Pause between Rescan closing a meter and its scan, so a meter that comes back by itself is heard. */
 private const val RESCAN_SETTLE_MS = 2_000L
+/** Pause before an unbonded HRS device's reconnect scan runs again after a window that didn't find exactly one. */
+// 4 s window + 4 s pause = 8 s cadence: at 2 s the loop hit Android's 5 startScan / 30 s limit (error 6).
+private const val RECONNECT_RESCAN_DELAY_MS = 4_000L
+/** Pause before a reconnect scan runs again after its window failed to start (e.g. SCANNING_TOO_FREQUENTLY). */
+private const val RECONNECT_SCAN_FAILED_BACKOFF_MS = 10_000L
 
 data class DeviceCandidate(
     val address: String,
@@ -91,10 +106,25 @@ data class TimedPulse(val bpm: Int, val atElapsedMs: Long)
 class BleModule(
     private val context: Context,
     private val addressStore: DeviceAddressStore
-) {
+) : PulseSource {
     private val _latestValidPulse = MutableStateFlow<TimedPulse?>(null)
     /** Latest valid reading and when it arrived; cleared on disconnect or no-signal. */
-    val latestValidPulse: StateFlow<TimedPulse?> = _latestValidPulse
+    override val latestValidPulse: StateFlow<TimedPulse?> = _latestValidPulse
+
+    // Cleared here, not in scanAndConnect()/startScan(): those run on every 12 s auto-rescan,
+    // and clearing there would re-alert and flicker the sheet.
+    override fun beginSession() {
+        _pendingChoice.value = null
+        _choiceDismissed.value = false
+        scanAndConnect()
+    }
+
+    override fun retryIfIdle() = retryConnectIfIdle()
+
+    override fun endSession() {
+        _pendingChoice.value = null
+        stopReconnecting()
+    }
 
     private fun publishReading(reading: PulseReading) {
         _readings.tryEmit(reading)
@@ -105,7 +135,7 @@ class BleModule(
         }
     }
 
-    private val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private val debuggable = BuildConfig.DEBUG_TOOLS
 
     // Threading: ops, protocol, keep-alive, op timers and closing are only touched on
     // mainHandler. GATT callbacks arrive on binder threads, so they post to mainHandler before
@@ -125,17 +155,20 @@ class BleModule(
     // this, a failed discovery on a newly picked device would reconnect to the old one.
     // @Volatile because DISCONNECTED reads it on a binder thread.
     @Volatile private var targetAddress: String? = null
+    // The protocol of the current link, kept for DISCONNECTED (binder thread), which runs after
+    // the posted resetLinkState() may already have cleared `protocol`.
+    @Volatile private var linkProtocolId: ProtocolId? = null
     // Consecutive failed discoveries; at MAX_DISCOVERY_FAILURES auto-reconnect stops so a stale
     // GATT cache (e.g. status 129 every time) can't loop disconnect/reconnect forever.
     private var discoveryFailures = 0
 
     private val _batteryPercent = MutableStateFlow<Int?>(null)
     /** Last battery level the connected oximeter reported; null when unknown or disconnected. */
-    val batteryPercent: StateFlow<Int?> = _batteryPercent
+    override val batteryPercent: StateFlow<Int?> = _batteryPercent
 
     private val _connectedDeviceName = MutableStateFlow<String?>(null)
     /** Advertised name of the connected oximeter; null when disconnected. */
-    val connectedDeviceName: StateFlow<String?> = _connectedDeviceName
+    override val connectedDeviceName: StateFlow<String?> = _connectedDeviceName
     // Every connect path assigns this field, so its setter is the one place that tracks how
     // long the current connect attempt has been pending (cleared again once connected).
     // @Volatile: read and written from binder, main and Default threads.
@@ -148,16 +181,30 @@ class BleModule(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _readings = MutableSharedFlow<PulseReading>(extraBufferCapacity = 64)
-    val readings: Flow<PulseReading> = _readings
+    override val readings: Flow<PulseReading> = _readings
 
     private val _sensorOffState = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
-    val sensorOffState: Flow<Boolean> = _sensorOffState
+    override val sensorOffState: Flow<Boolean> = _sensorOffState
 
     private val _scanResults = MutableSharedFlow<ScanOutcome>(extraBufferCapacity = 4)
     val scanResults: Flow<ScanOutcome> = _scanResults
 
+    private val _pendingChoice = MutableStateFlow<List<DeviceCandidate>?>(null)
+    /** Devices an automatic scan found with no way to pick between them; the session's Live screen offers them. */
+    val pendingChoice: StateFlow<List<DeviceCandidate>?> = _pendingChoice
+
+    private val _choiceDismissed = MutableStateFlow(false)
+    /** True once the user dismissed the in-session picker; automatic rescans then stop offering it. */
+    val choiceDismissed: StateFlow<Boolean> = _choiceDismissed
+
+    /** The user closed the in-session picker without choosing. */
+    fun dismissPendingChoice() {
+        _choiceDismissed.value = true
+        _pendingChoice.value = null
+    }
+
     private val _connectionState = MutableStateFlow(false)
-    val connectionState: StateFlow<Boolean> = _connectionState
+    override val connectionState: StateFlow<Boolean> = _connectionState
 
     private val _scanInProgressSince = MutableStateFlow<Long?>(null)
     /** elapsedRealtime() at which the current scan window opened; null when no scan is running. */
@@ -166,6 +213,37 @@ class BleModule(
     private val _connectingSince = MutableStateFlow<Long?>(null)
     /** elapsedRealtime() at which the pending connect attempt began; null when connected or idle. */
     val connectingSince: StateFlow<Long?> = _connectingSince
+
+    // The watch asks for pairing when the 0x2A37 CCCD is written; re-writing it once bonded
+    // covers a write that failed authentication or completed before encryption. Registered once
+    // and never unregistered, since BleModule is app-scoped. onReceive runs on the main thread,
+    // the same thread that owns ops/protocol, so runOp is safe here.
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+            val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+            val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR)
+            Log.d(TAG, "bond state ${device.address}: $previous -> $state")
+            val g = gatt
+            if (state != BluetoothDevice.BOND_BONDED || !_connectionState.value || g == null) return
+            if (protocol?.id != ProtocolId.HRS) return
+            // The broadcast can carry the watch's identity address while the GATT was opened on
+            // its rotating private address; there is only one GATT client, so proceed anyway.
+            if (device.address != g.device.address) {
+                Log.d(TAG, "bonded ${device.address}, connected as ${g.device.address}")
+            }
+            Log.d(TAG, "bonded with ${device.address}; re-enabling HRS notifications")
+            runOp(ops.enqueue(GattOp.EnableNotify(HrsProtocol.notifyCharacteristic)), g)
+        }
+    }
+
+    init {
+        ContextCompat.registerReceiver(
+            context, bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
 
     private val bluetoothAdapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -188,7 +266,7 @@ class BleModule(
     // streams) or a fresh scan finding and connecting to a DIFFERENT physical device.
     //
     // Only when NOT currently connected does it proceed: sets shouldReconnect = true, then (if
-    // useRememberedAddressFastPath) tries addressStore.getRemembered() via
+    // useRememberedAddressFastPath) tries the most recent of addressStore.knownDevices() via
     // connectGatt(autoConnect = true) first, bounded by REMEMBERED_ADDRESS_CONNECT_TIMEOUT_MS -
     // if that times out (or the fast path is disabled, or there's no remembered address),
     // falls back to a fresh scan filtered by the registered protocols.
@@ -201,7 +279,7 @@ class BleModule(
         shouldReconnect = true
         discoveryFailures = 0
 
-        val remembered = addressStore.getRemembered()
+        val remembered = addressStore.knownDevices().firstOrNull()?.address
         val adapter = bluetoothAdapter
         if (adapter == null) {
             Log.w(TAG, "scanAndConnect(): no BluetoothAdapter available (BLE unsupported or adapter null)")
@@ -249,6 +327,7 @@ class BleModule(
 
     /** User-initiated rescan from the waiting screen; abandons a stuck pending connect. */
     fun manualRescan() {
+        _choiceDismissed.value = false
         when (manualRescanAction(_connectionState.value, _scanInProgressSince.value != null, gatt != null)) {
             ManualRescanAction.NO_OP -> return
             ManualRescanAction.CLOSE_THEN_SCAN -> {
@@ -264,7 +343,14 @@ class BleModule(
     /** Called by the UI (Task 18) after the user picks one of a ScanOutcome.MultipleFound
      *  list's candidates. Connects directly to that address via connectGatt. */
     fun connectTo(address: String, waitForAdvertising: Boolean = false) {
+        _pendingChoice.value = null
         val adapter = bluetoothAdapter ?: return
+        // One GATT client: an automatic connect may have started while the picker was open.
+        if (gatt != null) {
+            Log.d(TAG, "connectTo(): closing pending or live client before connecting to $address")
+            gatt?.close()
+            gatt = null
+        }
         val device = adapter.getRemoteDevice(address)
         targetAddress = address
         discoveryFailures = 0
@@ -332,8 +418,10 @@ class BleModule(
         _connectedDeviceName.value = null
         gatt?.close()
         gatt = null
+        linkProtocolId = null
         _connectionState.value = false
         _latestValidPulse.value = null
+        _pendingChoice.value = null
         afterClose?.let { afterClose = null; it() }
     }
 
@@ -480,7 +568,7 @@ class BleModule(
         val chosen = ProtocolRegistry.forGatt(uuids)
         if (chosen == null) {
             val address = g.device.address
-            if (address == targetAddress || address == addressStore.getRemembered()) {
+            if (address == targetAddress || addressStore.knownDevices().any { it.address == address }) {
                 // A device the user already chose: an unmatched layout is most likely a partial
                 // or stale discovery, so retry like any failed discovery (same 3-failure cap).
                 discoveryFailures++
@@ -503,13 +591,18 @@ class BleModule(
         Log.d(TAG, "onServicesDiscovered: protocol chosen=${chosen.id} (by GATT), subscribing to ${chosen.notifyCharacteristic}")
         // Remembered only once a protocol matches, so a non-oximeter lookalike (e.g. an FFE0
         // advertiser) never replaces the user's remembered meter.
-        addressStore.remember(g.device.address)
+        if (shouldRemember(chosen.id, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
+            addressStore.remember(g.device.address, chosen.id)
+        } else {
+            Log.d(TAG, "not remembering unbonded HRS device ${g.device.address}")
+        }
         discoveryFailures = 0
         _connectedDeviceName.value = g.device.name
         ops.clear()
         cancelKeepAlive()
         cancelOpTimer()
         protocol = chosen
+        linkProtocolId = chosen.id
         decoder = chosen.newDecoder()
         val notifyChar = allCharacteristics.firstOrNull { it.uuid == chosen.notifyCharacteristic }
         if (notifyChar != null) g.setCharacteristicNotification(notifyChar, true)
@@ -535,11 +628,33 @@ class BleModule(
     //    ScanOutcome.MultipleFound(candidates.values.toList()) and STOP - do not auto-connect to
     //    any of them. Waits for an explicit connectTo(address) call.
     private var currentScanWindow: Any? = null
+    // The open window's kind and callback, so a requested scan can stop a reconnect window.
+    // Set and cleared together with currentScanWindow (main thread).
+    private var currentScanIsReconnect = false
+    private var currentScanCallback: ScanCallback? = null
 
-    private fun startScan(askUser: Boolean = false, closedMeter: DeviceCandidate? = null) {
+    /** Marks no scan window open (main thread); the window's own timer then sees it no longer owns the token. */
+    private fun clearScanWindow() {
+        currentScanWindow = null
+        currentScanIsReconnect = false
+        currentScanCallback = null
+        _scanInProgressSince.value = null
+    }
+
+    private fun startScan(askUser: Boolean = false, closedMeter: DeviceCandidate? = null, reconnect: Boolean = false) {
         // One window at a time: the single-slot scan state (and the one-GATT-client invariant,
         // since each window may connectGatt on a match) would break if windows overlapped.
-        if (_scanInProgressSince.value != null) { Log.d(TAG, "startScan(): window already open, skipping"); return }
+        val windowOpen = _scanInProgressSince.value != null
+        when (scanStartAction(if (windowOpen) currentScanIsReconnect else null, reconnect)) {
+            ScanStartAction.SKIP -> { Log.d(TAG, "startScan(): window already open, skipping"); return }
+            ScanStartAction.PREEMPT -> {
+                Log.d(TAG, "startScan(): pre-empting reconnect window for a requested scan")
+                currentScanCallback?.let { cb -> runCatching { bluetoothAdapter?.bluetoothLeScanner?.stopScan(cb) } }
+                // Its close runnable no longer owns the token, so it returns without acting.
+                clearScanWindow()
+            }
+            ScanStartAction.OPEN -> Unit
+        }
         val adapter = bluetoothAdapter
         if (adapter == null) {
             Log.w(TAG, "startScan(): no BluetoothAdapter")
@@ -552,6 +667,9 @@ class BleModule(
         }
         val found = LinkedHashMap<String, DeviceCandidate>()
         val window = Any()
+        // Debug builds: addresses already logged by logWatchAdvert this window (one line per device).
+        val advertsLogged = HashSet<String>()
+        val known = addressStore.knownDevices()
 
         val scanCallback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -559,7 +677,11 @@ class BleModule(
                 // Keep a name seen in an earlier advert: some adverts from the same device omit it.
                 val name = result.device.name ?: result.scanRecord?.deviceName ?: found[address]?.name
                 val uuids = result.scanRecord?.serviceUuids?.map { it.uuid }?.toSet().orEmpty()
-                val match = ProtocolRegistry.forAdvertisement(name, uuids) ?: return
+                val knownDevice = known.firstOrNull { it.address == address }
+                val match = scanMatch(ProtocolRegistry.forAdvertisement(name, uuids)?.id, knownDevice?.protocol)
+                    ?.let { ProtocolRegistry.byId(it) }
+                if (debuggable && advertsLogged.add(address)) logWatchAdvert(result, name, uuids, match?.id, knownDevice != null)
+                if (match == null) return
                 found[address] = DeviceCandidate(address, result.rssi, name, match.id, match.tested)
             }
 
@@ -567,8 +689,15 @@ class BleModule(
                 Log.e(TAG, "onScanFailed: errorCode=$errorCode")
                 // Only this window may clear shared state; its timer then sees the token gone and no-ops.
                 if (currentScanWindow === window) {
-                    currentScanWindow = null
-                    _scanInProgressSince.value = null
+                    clearScanWindow()
+                    // The window's close runnable now no-ops, so the reconnect loop would end here.
+                    // Callbacks arrive on the main looper; mainHandler keeps the restart there regardless.
+                    if (reconnect) {
+                        Log.d(TAG, "onScanFailed: reconnect scan failed, retrying in ${RECONNECT_SCAN_FAILED_BACKOFF_MS}ms")
+                        mainHandler.postDelayed({
+                            if (shouldReconnect && gatt == null && !_connectionState.value) startScan(reconnect = true)
+                        }, RECONNECT_SCAN_FAILED_BACKOFF_MS)
+                    }
                 }
             }
         }
@@ -581,7 +710,7 @@ class BleModule(
         // so the picker still sees every supported meter (name-prefix matches can't be filters).
         val screenOn = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         val filters: List<ScanFilter>? = if (screenOn) null else {
-            val spec = screenOffScanFilters(targetAddress ?: addressStore.getRemembered(), ProtocolRegistry.advertisedServiceUuids())
+            val spec = screenOffScanFilters(listOfNotNull(targetAddress) + known.map { it.address }, ProtocolRegistry.advertisedServiceUuids())
             spec.addresses.map { ScanFilter.Builder().setDeviceAddress(it).build() } +
                 spec.serviceUuids.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
         }
@@ -590,16 +719,47 @@ class BleModule(
         // Mark the window open before starting the scan, so an onScanFailed for this window
         // always finds both the token and the timestamp set and clears them together.
         currentScanWindow = window
+        currentScanIsReconnect = reconnect
+        currentScanCallback = scanCallback
         _scanInProgressSince.value = SystemClock.elapsedRealtime()
         scanner.startScan(filters, settings, scanCallback)
 
         mainHandler.postDelayed({
-            // A failed window already cleared its state; a newer window may own it now.
+            // A failed or pre-empted window already cleared its state; a newer window may own it now.
             if (currentScanWindow !== window) return@postDelayed
-            currentScanWindow = null
-            _scanInProgressSince.value = null
+            clearScanWindow()
             scanner.stopScan(scanCallback)
             Log.d(TAG, "startScan(): window closed, matched candidates=${found.size} (${found.values.map { "${it.address}/${it.protocol}" }})")
+            // A device picked while this window was open already has the one GATT client; connecting
+            // or emitting here would open a second one or re-offer the picker.
+            if (gatt != null || _connectionState.value) {
+                Log.d(TAG, "startScan(): window closed with a link already open or pending, not acting")
+                return@postDelayed
+            }
+            if (reconnect) {
+                // Nobody is choosing mid-session, so no ScanOutcome: connect to a lone HRS device or scan again.
+                // The guard ends the loop once the session ends, the user closes the link, or something connected.
+                if (!shouldReconnect || gatt != null || _connectionState.value) return@postDelayed
+                val addr = reconnectCandidate(found.values)
+                if (addr != null) {
+                    Log.d(TAG, "startScan(): reconnect scan found HRS device $addr, connecting")
+                    targetAddress = addr
+                    gatt = adapter.getRemoteDevice(addr).connectGatt(context, false, gattCallback)
+                } else {
+                    Log.d(TAG, "startScan(): reconnect scan found no lone HRS device, rescanning in ${RECONNECT_RESCAN_DELAY_MS}ms")
+                    mainHandler.postDelayed({
+                        if (shouldReconnect && gatt == null && !_connectionState.value) startScan(reconnect = true)
+                    }, RECONNECT_RESCAN_DELAY_MS)
+                }
+                return@postDelayed
+            }
+            val connected = runCatching {
+                (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.getConnectedDevices(BluetoothProfile.GATT)
+            }.getOrNull().orEmpty()
+            for (kd in connectedKnownDevices(connected.map { it.address }, known, found.keys)) {
+                Log.d(TAG, "startScan(): known device ${kd.address} is connected to the phone; counting it as found")
+                found[kd.address] = DeviceCandidate(kd.address, 0, connected.firstOrNull { it.address == kd.address }?.name, kd.protocol, ProtocolRegistry.byId(kd.protocol!!).tested)
+            }
             val listed = withClosedMeter(found.values.toList(), if (askUser) closedMeter else null)
             if (listed.any { it.needsRestart }) {
                 // The user asked to choose, and the meter just closed may only come back after a restart.
@@ -610,10 +770,16 @@ class BleModule(
                 0 -> _scanResults.tryEmit(ScanOutcome.NoneFound)
                 1 -> {
                     val only = found.values.first()
+                    if (!mayAutoConnect(askUser, _pendingChoice.value != null)) {
+                        Log.d(TAG, "startScan(): a device choice is open; not auto-connecting ${only.address}")
+                        return@postDelayed
+                    }
                     Log.d(TAG, "startScan(): single match, connecting to ${only.address}")
                     _scanResults.tryEmit(ScanOutcome.AutoConnected(only.address))
                     val device = adapter.getRemoteDevice(only.address)
                     targetAddress = only.address
+                    // Close the sheet: a pick during this connect would otherwise replace its client.
+                    _pendingChoice.value = null
                     // Direct connect for the same reason as connectTo(): autoConnect = true never
                     // completed after a fresh scan, and the next rescan then cancelled it.
                     gatt = device.connectGatt(context, false, gattCallback)
@@ -621,18 +787,34 @@ class BleModule(
                 else -> {
                     // During a session nothing collects the picker, so a lookalike (e.g. a generic
                     // FFE0 UART gadget) would strand it; prefer a device the user already chose.
-                    val known = targetAddress ?: addressStore.getRemembered()
-                    val preferred = resolveMultipleFound(askUser, known, found.keys)?.let { found[it] }
+                    val preferred = resolveMultipleFound(askUser, targetAddress, known.map { it.address }, found.keys)?.let { found[it] }
                     if (preferred != null) {
+                        if (!mayAutoConnect(askUser, _pendingChoice.value != null)) {
+                            Log.d(TAG, "startScan(): a device choice is open; not auto-connecting ${preferred.address}")
+                            return@postDelayed
+                        }
                         Log.d(TAG, "startScan(): ${found.size} matches, connecting to known device ${preferred.address}")
                         targetAddress = preferred.address
+                        _pendingChoice.value = null
                         gatt = adapter.getRemoteDevice(preferred.address).connectGatt(context, false, gattCallback)
                     } else {
                         _scanResults.tryEmit(ScanOutcome.MultipleFound(found.values.toList()))
+                        if (!askUser && offersChoice(_choiceDismissed.value)) _pendingChoice.value = found.values.toList()
                     }
                 }
             }
         }, SCAN_WINDOW_MS)
+    }
+
+    /** Debug builds: logs a heart-rate, watch-named or remembered device's advert, matched or not, so a watch the scan misses shows what it sent. */
+    private fun logWatchAdvert(result: ScanResult, name: String?, uuids: Set<UUID>, match: ProtocolId?, isRemembered: Boolean) {
+        val hrs = HrsProtocol.SERVICE in uuids
+        val watchName = name != null && WATCH_NAME_HINTS.any { name.contains(it, ignoreCase = true) }
+        if (!hrs && !watchName && !isRemembered) return
+        val record = result.scanRecord
+        val manufacturers = record?.manufacturerSpecificData?.let { data -> (0 until data.size()).map { "%04X".format(data.keyAt(it)) } }.orEmpty()
+        Log.d(TAG, "advert: ${result.device.address} name=$name rssi=${result.rssi} connectable=${result.isConnectable} " +
+            "services=$uuids manufacturers=$manufacturers remembered=$isRemembered match=$match")
     }
 
     // GattCallback implementation (once connecting, regardless of how the address was chosen)
@@ -651,7 +833,7 @@ class BleModule(
     //    sealed type) - this is what SessionEngine's onReconnected() is wired to in Task 16,
     //    and it's what clears SignalLossTracker.disconnected after a reconnect. Without
     //    emitting this, signal loss becomes permanent after the first disconnect (see Task 9's
-    //    wiring contract note). addressStore.remember(address) is NOT called here but in
+    //    wiring contract note). addressStore.remember(address, protocol) is NOT called here but in
     //    onServicesDiscovered once a protocol matches, so a chosen oximeter (whether
     //    auto-connected or user-picked) becomes the remembered address for next launch and a
     //    non-oximeter never does.
@@ -667,6 +849,7 @@ class BleModule(
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 _connectionState.value = true
                 _connectingSince.value = null
+                _pendingChoice.value = null
                 _connectedDeviceName.value = g.device.name
                 g.discoverServices()
                 publishReading(PulseReading.Connected)
@@ -684,21 +867,31 @@ class BleModule(
                 // rescanAndChoose() must not autoConnect the old meter beside the one being picked.
                 val wasCurrent = gatt === g
                 if (wasCurrent) gatt = null
+                // Cleared at once so a later oximeter's failed discovery isn't treated as HRS. Only
+                // the current link's drop clears it, so a late callback can't wipe a newer link's.
+                val droppedProtocol = if (wasCurrent) linkProtocolId.also { linkProtocolId = null } else null
                 // GATT status 133 (GATT_ERROR, common spurious connection failure) is treated
                 // as retriable, not terminal - the reconnect attempt below runs regardless of
                 // the specific status code, as long as shouldReconnect is still true.
                 if (shouldReconnect && wasCurrent) {
-                    val remembered = targetAddress ?: addressStore.getRemembered()
-                    val adapter = bluetoothAdapter
-                    if (remembered != null && adapter != null) {
-                        val device = adapter.getRemoteDevice(remembered)
-                        // Self-reference via `this` (the anonymous BluetoothGattCallback
-                        // instance) rather than the `gattCallback` property name - referencing
-                        // the property by name from within its own initializer is a compile
-                        // error ("Variable 'gattCallback' must be initialized"), but `this`
-                        // inside the object expression's own method body is always valid since
-                        // the object is fully constructed by the time any callback method runs.
-                        gatt = device.connectGatt(context, true, this)
+                    if (reconnectByScan(droppedProtocol, g.device.bondState == BluetoothDevice.BOND_BONDED)) {
+                        Log.d(TAG, "reconnect: unbonded HRS device, its address rotates; rescanning instead of autoConnect")
+                        // The address is dead: left set, a later scan would prefer it over the remembered meter.
+                        targetAddress = null
+                        mainHandler.post { if (gatt == null && !_connectionState.value) startScan(reconnect = true) }
+                    } else {
+                        val remembered = targetAddress ?: addressStore.knownDevices().firstOrNull()?.address
+                        val adapter = bluetoothAdapter
+                        if (remembered != null && adapter != null) {
+                            val device = adapter.getRemoteDevice(remembered)
+                            // Self-reference via `this` (the anonymous BluetoothGattCallback
+                            // instance) rather than the `gattCallback` property name - referencing
+                            // the property by name from within its own initializer is a compile
+                            // error ("Variable 'gattCallback' must be initialized"), but `this`
+                            // inside the object expression's own method body is always valid since
+                            // the object is fully constructed by the time any callback method runs.
+                            gatt = device.connectGatt(context, true, this)
+                        }
                     }
                 }
             }

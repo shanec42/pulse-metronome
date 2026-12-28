@@ -9,7 +9,7 @@ class BottomGapTest {
         assertEquals(12.dp, pinnedButtonGap(threeButtonNav = false))
         assertEquals(8.dp, pinnedButtonGap(threeButtonNav = true))
     }
-    @Test fun `message bars and list ends use Design's gaps`() {
+    @Test fun `message bar and list-end gap constants are pinned to Design's 12 and 28 dp`() {
         assertEquals(12.dp, MESSAGE_BAR_GAP)
         assertEquals(28.dp, LIST_END_GAP)
     }

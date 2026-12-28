@@ -88,7 +88,7 @@ class NoPulseDescentTest {
     }
 
     @Test
-    fun `fallback at or below target never moves`() {
+    fun `fallback at target never moves`() {
         val p = params(start = 60.0)
         assertEquals(0.0, NoPulseDescent.ratePerMin(p, 15.0), 0.0)
         assertEquals(60.0, run(p, 30.0), 0.0)
@@ -104,8 +104,7 @@ class NoPulseDescentTest {
     @Test
     fun `a long gap between ticks drops in proportion and stays clamped`() {
         val p = params(pattern = DescentPattern.LINEAR)
-        val r = NoPulseDescent.ratePerMin(p, 10.0)
-        assertEquals(75.0 - r * 0.5, NoPulseDescent.step(75.0, p, 10.0, 0.5), 1e-9)
+        assertEquals(75.0 - (20.0 / 27.0) * 0.5, NoPulseDescent.step(75.0, p, 10.0, 0.5), 1e-9)  // linear rate 20/27 bpm/min
         assertEquals(60.0, NoPulseDescent.step(60.1, p, 10.0, 0.5), 0.0)
     }
 

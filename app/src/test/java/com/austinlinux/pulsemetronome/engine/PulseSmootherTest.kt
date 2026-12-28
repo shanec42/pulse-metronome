@@ -46,7 +46,8 @@ class PulseSmootherTest {
     @Test
     fun `seed sets the smoothed value directly without going through the EMA formula`() {
         val smoother = PulseSmoother()
-        smoother.seed(75.0)
+        smoother.update(60.0)
+        smoother.seed(75.0)  // update() would have given 60 + 0.3*(75-60) = 64.5
         assertEquals(75.0, smoother.currentValue()!!, 0.0001)
         val result = smoother.update(85.0)
         assertEquals(78.0, result, 0.0001)  // 75 + 0.3*(85-75) = 78.0

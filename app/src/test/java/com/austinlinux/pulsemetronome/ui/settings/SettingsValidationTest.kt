@@ -37,13 +37,15 @@ class SettingsValidationTest {
         assertTrue(validateSettings(maxOffset = 2, staticFallbackStartingBpm = 200).isValid)
     }
 
+    // The persisted defaults (parseDescentPattern(null), parseMonitorSignalLoss(null)) are covered in
+    // NoPulseDescentTest and SessionEngineTest; these two pin the in-memory UI state only.
     @Test
     fun `settings ui state defaults to bell curve`() {
         assertEquals(DescentPattern.BELL_CURVE, SettingsUiState().descentPattern)
     }
 
     @Test
-    fun `monitor signal loss defaults to hold`() {
+    fun `settings ui state monitor signal loss defaults to hold`() {
         assertEquals(MonitorSignalLoss.HOLD, SettingsUiState().monitorSignalLoss)
     }
 

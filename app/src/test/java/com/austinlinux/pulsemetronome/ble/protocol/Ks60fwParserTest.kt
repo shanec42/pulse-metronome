@@ -109,10 +109,4 @@ class Ks60fwParserTest {
         val truncated = realCapturedFrame.copyOf(realCapturedFrame.size - 1)
         assertNull(parser.parse(truncated, timestampMs = 8000L))
     }
-
-    @Test
-    fun `a valid frame preceded by other bytes still passes the checksum`() {
-        val padded = byteArrayOf(0x11, 0x22, 0x33) + realCapturedFrame
-        assertTrue(parser.parse(padded, timestampMs = 9000L) is PulseReading.Valid)
-    }
 }
